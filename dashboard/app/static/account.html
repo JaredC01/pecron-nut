@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" type="image/png" href="/static/favicon.png">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Account · Pecron NUT</title>
+<link rel="stylesheet" href="/static/common/app.css">
+<script>const t = localStorage.getItem('theme'); if (t && t !== 'system') document.documentElement.dataset.theme = t;</script>
+<style>
+  .err { color: var(--critical); } .ok { color: var(--good-text); }
+  .card input { padding: 8px; }
+  .stack input { display: block; width: 100%; max-width: 320px; margin: 0 0 8px; }
+  .banner { border-left: 4px solid var(--warning); margin-bottom: 20px; }
+  .banner h3 { text-transform: none; letter-spacing: 0; font-size: 16px; color: var(--ink); }
+  /* only while the account is blocked until 2FA is set up */
+  .card.must { border-color: var(--warning); box-shadow: 0 0 0 1px var(--warning); }
+  .must #tp, .must #tc { border: 2px solid var(--warning); }
+  .must .reqtag { display: block; font-weight: 600; margin-bottom: 4px; }
+  .reqtag { display: none; }
+  .qr { background: #fff; padding: 8px; border-radius: 8px; width: 220px; height: 220px; }
+  .qr svg { width: 100%; height: 100%; display: block; }
+  .secret { font-family: ui-monospace, Consolas, monospace; font-size: 15px; letter-spacing: 1px; user-select: all; }
+  .codes { font-family: ui-monospace, Consolas, monospace; font-size: 16px; columns: 2; max-width: 340px; padding: 10px 14px;
+           border: 1px dashed var(--ink-2); border-radius: 8px; margin: 10px 0; user-select: all; }
+  .codes div { padding: 2px 0; }
+  .setup { display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start; }
+  .act { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line, rgba(128,128,128,.25)); }
+  .btns { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  header a { color: var(--accent); }
+  .akv { display: grid; grid-template-columns: max-content 1fr; gap: 10px 16px; align-items: center; font-size: 14px; }
+  .akv .k { color: var(--ink-2); }
+  .bell { width: 28px; height: 28px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; border: 1px solid var(--border); background: var(--surface-2); vertical-align: middle; }
+  .bell svg { width: 16px; height: 16px; display: block; }
+  .bell .b { fill: none; stroke: var(--ink-2); stroke-width: 1.3; stroke-linejoin: round; }
+  .bell .x { stroke: var(--ink-2); stroke-width: 1.4; stroke-linecap: round; }
+  .bell.on { background: color-mix(in srgb, var(--accent) 18%, transparent); border-color: var(--accent); }
+  .bell.on .b { fill: var(--accent); stroke: var(--accent); } .bell.on .x { display: none; }
+  .chk { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+  /* narrow screens: nothing pushes the page wider than the phone */
+  .setup > * { min-width: 0; max-width: 100%; }
+  .setup > .stack { min-width: min(220px, 100%) !important; }
+  .qr { max-width: 100%; height: auto; aspect-ratio: 1; box-sizing: border-box; }
+  .secret { overflow-wrap: anywhere; word-break: break-all; }
+  .codes { max-width: min(340px, 100%); box-sizing: border-box; }
+  .akv > * { min-width: 0; }
+  .btns > * { min-width: 0; }
+  #em { max-width: 100%; box-sizing: border-box; }
+  @media (max-width: 480px) {
+    .akv { grid-template-columns: minmax(0, 1fr); gap: 4px 0; }
+    .akv .k:not(:first-child) { margin-top: 8px; }
+    #em { flex: 1 1 160px; width: auto !important; }
+  }
+</style>
+</head>
+<body>
+<header><div class="brand">Pecron NUT · Account</div><div style="flex:1"></div>
+  <div class="user" id="nav"></div></header>
+<main>
+  <div class="card banner" id="banner" style="display:none">
+    <h3 style="margin-top:0">Two-factor sign-in is required to continue</h3>
+    <div><span id="why"></span> Signing in needs a code from an authenticator app
+      (Google Authenticator, Microsoft Authenticator, 1Password, Bitwarden and the like) as well as the password.
+      Set it up below. The dashboard opens once this is done.</div>
+  </div>
+  <div class="row two">
+    <div class="card" id="tfaCard">
+      <h3><span>Two-factor sign-in</span> <small id="tfaState"></small></h3>
+      <div id="tfa"></div>
+      <div id="tfaMsg" style="margin-top:8px"></div>
+    </div>
+    <div class="card">
+      <h3><span>Password</span> <small id="pwHint">at least 10 characters</small></h3>
+      <form id="pwf" class="stack">
+        <input id="op" type="password" placeholder="current password" autocomplete="current-password" required>
+        <input id="np" type="password" placeholder="new password" autocomplete="new-password" required minlength="10" aria-describedby="pwHint">
+        <input id="np2" type="password" placeholder="new password again" autocomplete="new-password" required minlength="10">
+        <button>Change password</button>
+      </form>
+      <div class="muted" style="margin-top:8px">Changing it signs you out everywhere, this browser too.</div>
+      <div id="pwMsg" style="margin-top:8px"></div>
+    </div>
+  </div>
+  <div class="row two">
+    <div class="card">
+      <h3><span>Your Alerts</span> <small>emails when a site goes on battery or stops reporting</small></h3>
+      <div class="akv" id="alerts"></div>
+      <div class="muted" id="mailOff" style="margin-top:10px;font-size:13px" hidden>Alert emails are turned off on this dashboard, so an address is optional.</div>
+      <div class="muted" style="margin-top:10px;font-size:12px">Your email is separate from your sign-in name; changing it is logged. Which sites email you is set by your site admins. Pushover goes to the delivery group your admin manages at pushover.net.</div>
+      <div id="aMsg" style="margin-top:8px"></div>
+    </div>
+    <div class="card">
+      <h3><span>This Browser</span> <small>only this browser, on this device</small></h3>
+      <label class="chk"><input type="checkbox" id="bNotify"> Pop-up notifications when a site goes on battery or comes back</label>
+      <label class="chk"><input type="checkbox" id="bSound"> Alarm sound while an alert is unacknowledged (every 30&nbsp;s)</label>
+      <div class="btns" style="margin-top:8px"><button id="bTest">Test sound</button><button id="bTestPop">Test pop-up</button><span id="bMsg" class="muted"></span></div>
+      <div class="muted" style="margin-top:10px;font-size:12px">These work while a dashboard tab is open (it can be in the background). Pop-ups need the tailnet address (https://…ts.net): browsers block them on the LAN address's self-signed certificate.</div>
+    </div>
+  </div>
+  <div class="card">
+    <h3><span>Your sessions</span> <small>every browser signed in to your account</small></h3>
+    <div class="tscroll"><table id="sess"></table></div>
+    <div class="btns" style="margin-top:10px"><button id="endOthers">Sign out all other sessions</button><span id="sMsg"></span></div>
+  </div>
+</main>
+<script src="/static/qrcode.js"></script>
+<script src="/static/sessions.js"></script>
+<script src="/static/alerts.js"></script>
+<script>
+const { esc, post, table } = PNUT_S;
+const $ = id => document.getElementById(id);
+let ME = null;
+// Shortest password the server accepts: it fills this in when it serves the page; 10 when it doesn't.
+const PW_MIN = Number('__PNUT_PASSWORD_MIN__') || 10;
+$('pwHint').textContent = `at least ${PW_MIN} characters`;
+$('np').minLength = $('np2').minLength = PW_MIN;
+function say(el, text, ok) { $(el).className = ok ? 'ok' : 'err'; $(el).textContent = text; }
+async function err(r) { return (await r.json().catch(() => ({}))).error || `failed (${r.status})`; }
+
+// Operators and admins always need it. A viewer only does after a restore, if they had it before.
+const byRole = () => Object.values(ME.roles || {}).some(r => r === 'operator' || r === 'admin');
+function mustSetup(on) {
+  $('why').textContent = byRole() ? 'Your account is an operator or admin on at least one site.'
+    : "This dashboard was restored from a backup, and your account had two-factor sign-in before. Your old codes and recovery codes don't work here, so set it up again.";
+  $('banner').style.display = on ? '' : 'none'; $('tfaCard').classList.toggle('must', !!on); }
+async function loadMe() {
+  const r = await fetch('/api/me'); if (r.status === 401) return location.href = '/login';
+  ME = await r.json();
+  mustSetup(ME.setup_2fa);
+  $('nav').innerHTML = `${esc(ME.username)}${ME.setup_2fa ? '' : ' · <a href="/">Dashboard</a>'}${ME.is_admin && !ME.setup_2fa ? ' · <a href="/admin">Admin</a>' : ''} · <a href="#" id="so">Sign out</a>`;
+  $('so').onclick = async e => { e.preventDefault(); await post('/api/logout'); location.href = '/login'; };
+  drawTfa(); drawAlerts();
+}
+
+// ---- alerts: own email, which sites email me (read-only), this browser's pop-ups and sound
+const BELL = '<svg viewBox="0 0 16 16" aria-hidden="true"><path class="b" d="M8 1.8a3.9 3.9 0 0 0-3.9 3.9v2.7L2.7 11h10.6l-1.4-2.6V5.7A3.9 3.9 0 0 0 8 1.8Z"/><path class="b" d="M6.3 12.4a1.8 1.8 0 0 0 3.4 0Z"/><path class="x" d="M2.5 2.5l11 11"/></svg>';
+function drawAlerts() {
+  const sites = Object.keys(ME.roles);
+  $('alerts').innerHTML = `<span class="k">Email</span><span class="btns"><input id="em" value="${esc(ME.email || '')}" placeholder="${ME.email_required === false ? 'Email (optional)' : 'Email needed for alerts'}" style="width:260px;padding:6px${ME.email || ME.email_required === false ? '' : ';border-color:var(--warning)'}"><button id="emSave">Save</button></span>` +
+    (sites.length ? sites.map(s => `<span class="k">${esc(ME.sites[s] || s)}</span><span><span class="bell${ME.alerts[s] && ME.email_required !== false ? ' on' : ''}" title="Set by your site admin">${BELL}</span>
+      <span class="muted" style="margin-left:6px">${ME.email_required === false ? 'emails off' : `${ME.alerts[s] ? 'emails on' : 'emails off'} · set by your site admin`}</span></span>`).join('')
+      : '<span class="k">Sites</span><span class="muted">no site access yet</span>');
+  $('mailOff').hidden = ME.email_required !== false;
+  $('emSave').onclick = async () => {
+    const r = await post('/api/me/email', { email: $('em').value.trim() });
+    say('aMsg', r.ok ? 'Email saved.' : await err(r), r.ok); if (r.ok) loadMe();
+  };
+}
+$('bNotify').checked = PNUT_ALERTS.pref('notify') && 'Notification' in window && Notification.permission === 'granted';
+$('bSound').checked = PNUT_ALERTS.pref('sound');
+$('bNotify').onchange = async () => {
+  if (!$('bNotify').checked) { PNUT_ALERTS.setPref('notify', false); return; }
+  if (!('Notification' in window)) { $('bNotify').checked = false; $('bMsg').textContent = 'This browser has no pop-up notifications.'; return; }
+  const p = await Notification.requestPermission();
+  PNUT_ALERTS.setPref('notify', p === 'granted'); $('bNotify').checked = p === 'granted';
+  $('bMsg').textContent = p === 'granted' ? 'Pop-ups on.' : 'The browser blocked pop-ups (check its site settings, and use the tailnet address).';
+};
+$('bSound').onchange = () => { PNUT_ALERTS.setPref('sound', $('bSound').checked); if ($('bSound').checked) PNUT_ALERTS.beep(); };
+$('bTest').onclick = () => PNUT_ALERTS.beep();
+$('bTestPop').onclick = () => {
+  if (!('Notification' in window) || Notification.permission !== 'granted') { $('bMsg').textContent = 'Turn pop-ups on first.'; return; }
+  new Notification('Test: a site is ON BATTERY', { body: 'This is how an alert pop-up looks. Nothing is wrong.', icon: '/static/icon.png' });
+};
+
+// ---- two-factor
+function drawTfa() {
+  $('tfaState').textContent = ME.twofa ? `on · ${ME.recovery_left} recovery code${ME.recovery_left === 1 ? '' : 's'} left`
+    : ME.twofa_required ? byRole() ? 'off · required for your role' : 'off · set it up again to continue' : 'off · optional for viewers';
+  if (!ME.twofa) {
+    $('tfa').innerHTML = `<div>Sign-in will ask for a 6-digit code from an app on your phone, so a stolen password alone isn't enough.</div>
+      <div class="act stack"><label class="reqtag" for="tp">Enter your password to start (required)</label><input id="tp" type="password" placeholder="your password" autocomplete="current-password">
+      <button class="primary" id="tstart">Set up</button></div>`;
+    $('tstart').onclick = () => start($('tp').value);
+    $('tp').onkeydown = e => { if (e.key === 'Enter') start($('tp').value); };
+    return;
+  }
+  $('tfa').innerHTML = `<div>Sign-in asks for a code from your authenticator app.${ME.recovery_left <= 3 ? ` <b class="err">Only ${ME.recovery_left} recovery code${ME.recovery_left === 1 ? '' : 's'} left: make new ones.</b>` : ''}</div>
+    <div class="btns" style="margin-top:10px"><button data-a="codes">New recovery codes</button><button data-a="move">Move to a new phone</button>
+    ${ME.twofa_required ? '' : '<button data-a="off">Turn off</button>'}</div><div id="tact"></div>`;
+  $('tfa').querySelectorAll('[data-a]').forEach(b => b.onclick = () => action(b.dataset.a));
+}
+function action(a) {
+  $('tfaMsg').textContent = '';
+  const off = a === 'off';
+  $('tact').innerHTML = `<div class="act stack"><div class="muted" style="margin-bottom:6px">${
+      a === 'codes' ? 'New codes replace the old ones (they stop working).' : a === 'move' ? 'Scan a new QR code on the new phone. The old phone stops working once you confirm.' : 'Sign-in will need only your password.'} Confirm with your password${off ? ' and a code' : ''}:</div>
+    <input id="ap" type="password" placeholder="your password" autocomplete="current-password">
+    ${off ? '<input id="ac" placeholder="6-digit code or recovery code" autocomplete="one-time-code">' : ''}
+    <div class="btns"><button class="primary" id="ago">${a === 'codes' ? 'Make new codes' : a === 'move' ? 'Continue' : 'Turn off'}</button><button id="acancel">Cancel</button></div></div>`;
+  $('acancel').onclick = () => { $('tact').innerHTML = ''; };
+  $('ap').focus();
+  $('ago').onclick = async () => {
+    if (a === 'move') return start($('ap').value);
+    const r = await post(`/api/me/2fa/${a === 'codes' ? 'recovery' : 'off'}`, { password: $('ap').value, code: off ? $('ac').value : undefined });
+    if (!r.ok) return say('tfaMsg', await err(r), false);
+    const d = await r.json();
+    if (a === 'codes') return showCodes(d.codes, 'New recovery codes. The old ones no longer work.');
+    say('tfaMsg', 'Two-factor sign-in is off. Your other sessions were signed out.', true); loadMe(); loadSess();
+  };
+}
+async function start(password) {
+  $('tfaMsg').textContent = '';
+  const r = await post('/api/me/2fa/start', { password });
+  if (!r.ok) return say('tfaMsg', await err(r), false);
+  const d = await r.json();
+  const qr = qrcode(0, 'M'); qr.addData(d.uri); qr.make();
+  $('tfa').innerHTML = `<div class="setup"><div class="qr">${qr.createSvgTag({ cellSize: 4, margin: 4, scalable: true })}</div>
+    <div class="stack" style="flex:1;min-width:220px">
+      <div><b>1.</b> In your authenticator app, add an account and scan this code.</div>
+      <div class="muted" style="margin:6px 0 12px">Can't scan? Type this key instead (time-based):<br><span class="secret">${esc(d.secret.match(/.{1,4}/g).join(' '))}</span></div>
+      <div><b>2.</b> Enter the 6-digit code the app shows:</div>
+      <input id="tc" aria-label="6-digit code" inputmode="numeric" autocomplete="one-time-code" placeholder="123456" style="margin-top:6px">
+      <div class="btns"><button class="primary" id="tconf">Confirm</button><button id="tcancel">Cancel</button></div>
+    </div></div>`;
+  $('tc').focus();
+  $('tc').onkeydown = e => { if (e.key === 'Enter') $('tconf').click(); };
+  $('tcancel').onclick = () => { $('tfaMsg').textContent = ''; drawTfa(); };
+  $('tconf').onclick = async () => {
+    const r2 = await post('/api/me/2fa/confirm', { code: $('tc').value });
+    if (!r2.ok) return say('tfaMsg', await err(r2), false);
+    showCodes((await r2.json()).codes, 'Two-factor sign-in is on. Your other sessions were signed out.');
+  };
+}
+function showCodes(codes, head) {
+  $('tfaMsg').textContent = '';
+  $('tfaState').textContent = `on · ${codes.length} recovery codes left`; mustSetup(false);
+  const text =`Pecron NUT recovery codes for ${ME.username} (each works once)\n\n${codes.join('\n')}\n`;
+  $('tfa').innerHTML = `<div class="ok"><b>${esc(head)}</b></div>
+    <div style="margin-top:8px">Save these recovery codes somewhere safe (a password manager is ideal). Each one signs you in once if you lose your phone. They won't be shown again.</div>
+    <div class="codes">${codes.map(c => `<div>${esc(c)}</div>`).join('')}</div>
+    <div class="btns"><button id="ccopy">Copy</button><button id="cdl">Download .txt</button><button class="primary" id="cdone">I've saved them</button><span id="cmsg" class="muted"></span></div>`;
+  $('ccopy').onclick = async () => { try { await navigator.clipboard.writeText(text); $('cmsg').textContent = 'Copied.'; } catch (e) { $('cmsg').textContent = 'Copy blocked; select the codes and copy them.'; } };
+  $('cdl').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' })); a.download = `pecron-nut-recovery-${ME.username}.txt`; a.click(); URL.revokeObjectURL(a.href); };
+  $('cdone').onclick = async () => { const was = ME.setup_2fa; await loadMe(); if (was && !ME.setup_2fa) location.href = '/'; else loadSess(); };
+}
+
+// ---- password
+$('pwf').onsubmit = async e => {
+  e.preventDefault();
+  if ($('np').value !== $('np2').value) return say('pwMsg', "The new passwords don't match.", false);
+  const r = await post('/api/me/password', { old: $('op').value, new: $('np').value });
+  if (!r.ok) return say('pwMsg', await err(r), false);
+  say('pwMsg', 'Password changed. All your sessions were signed out; sign in again with the new password.', true);
+  setTimeout(() => { location.href = '/login'; }, 2500);
+};
+
+// ---- sessions
+async function loadSess() {
+  const r = await fetch('/api/me/sessions'); if (r.status === 401) return location.href = '/login';
+  const list = await r.json();
+  $('sess').innerHTML = table(list);
+  $('endOthers').disabled = list.filter(x => !x.current).length === 0;
+}
+$('sess').onclick = async e => {
+  const b = e.target.closest('[data-end]'); if (!b) return;
+  const r = await post(`/api/me/sessions/${b.dataset.end}/end`);
+  say('sMsg', r.ok ? 'Signed out.' : await err(r), r.ok); loadSess();
+};
+$('endOthers').onclick = async () => {
+  const r = await post('/api/me/sessions/end-others');
+  say('sMsg', r.ok ? `Signed out ${(await r.json()).ended} other session(s).` : await err(r), r.ok); loadSess();
+};
+loadMe(); loadSess();
+</script>
+</body>
+</html>

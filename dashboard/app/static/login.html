@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" type="image/png" href="/static/favicon.png">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in · Pecron NUT</title>
+<link rel="stylesheet" href="/static/common/app.css">
+<script>const t = localStorage.getItem('theme'); if (t && t !== 'system') document.documentElement.dataset.theme = t;</script>
+<style>
+  .box { max-width: 360px; margin: 12vh auto; }
+  .box input { width: 100%; margin: 4px 0 12px; padding: 10px; }
+  .err { color: var(--critical); min-height: 20px; }
+</style>
+</head>
+<body>
+<div class="box card">
+  <h2 style="margin-top:0">Pecron NUT</h2>
+  <form id="f">
+    <div id="step1">
+      <label>Username<input id="u" autocomplete="username" required autofocus></label>
+      <label>Password<input id="p" type="password" autocomplete="current-password" required></label>
+    </div>
+    <div id="step2" style="display:none">
+      <p class="muted" style="margin-top:0">Enter the 6-digit code from your authenticator app, or one of your recovery codes.</p>
+      <label>Code<input id="c" autocomplete="one-time-code" autocapitalize="off" spellcheck="false"></label>
+    </div>
+    <div class="err" id="e"></div>
+    <button class="primary" id="go" style="width:100%;padding:10px">Sign in</button>
+    <a href="#" id="back" style="display:none;margin-top:10px;color:var(--accent)">Start over</a>
+  </form>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const post = (u, b) => fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-PNUT': '1' }, body: JSON.stringify(b) });
+let pending = null;
+function step(two) {
+  pending = two || null;
+  $('step1').style.display = two ? 'none' : ''; $('step2').style.display = two ? '' : 'none'; $('back').style.display = two ? 'block' : 'none';
+  $('u').required = $('p').required = !two; $('c').required = !!two; $('c').value = '';
+  $('go').textContent = two ? 'Verify' : 'Sign in';
+  (two ? $('c') : $('p')).focus();
+}
+$('back').onclick = e => { e.preventDefault(); $('e').textContent = ''; $('p').value = ''; step(null); };
+$('f').onsubmit = async ev => {
+  ev.preventDefault();
+  $('e').textContent = ''; $('go').disabled = true;
+  try {
+    const r = pending ? await post('/api/login/code', { pending, code: $('c').value })
+                      : await post('/api/login', { username: $('u').value, password: $('p').value });
+    const d = await r.json().catch(() => ({}));
+    if (r.ok && d.need_code) { $('p').value = ''; step(d.pending); return; }
+    if (r.ok) { location.href = d.setup_2fa ? '/account' : '/'; return; }
+    if (d.restart) { $('p').value = ''; step(null); }
+    $('e').textContent = d.error || 'Sign-in failed';
+    if (pending) { $('c').value = ''; $('c').focus(); }
+  } finally { $('go').disabled = false; }
+};
+</script>
+</body>
+</html>

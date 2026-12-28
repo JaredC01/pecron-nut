@@ -1,0 +1,1011 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" type="image/png" href="/static/favicon.png">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin · Pecron NUT</title>
+<link rel="stylesheet" href="/static/common/app.css">
+<script>const t = localStorage.getItem('theme'); if (t && t !== 'system') document.documentElement.dataset.theme = t;</script>
+<style>
+  .err { color: var(--critical); } .ok { color: var(--good-text); }
+  main { max-width: 1440px; }
+  .card { margin-bottom: 16px; }
+  .card h3 small input { text-transform: none; }
+  table.t { border-collapse: collapse; width: 100%; font-size: 13px; }
+  table.t th, table.t td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; white-space: nowrap; }
+  table.t th { color: var(--ink-2); font-weight: 600; font-size: 12px; }
+  table.t td.wrap { white-space: normal; }
+  table.t .num { text-align: right; }
+  table.t th.gh { text-align: center; line-height: 1.15; } table.t td.gc { text-align: center; }
+  table.striped tr:nth-child(even) > td { background: var(--surface-2); }
+  table.striped tr:nth-child(odd) > td { background: var(--surface); }
+  .scroller { overflow-x: auto; }
+  .scroller table.t tr > :first-child { position: sticky; left: 0; z-index: 1; }
+  .scroller table.t th:first-child { background: var(--surface); }
+  .uname { display: inline-block; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; font-weight: 700; }
+  tr.noemail .uname { color: var(--ink-2); font-weight: 600; cursor: help; }
+  tr.noemail .bell, tr.noemail select { opacity: .45; }
+  .cell2 { display: flex; gap: 8px; align-items: center; white-space: nowrap; }
+  .role { width: 112px; box-sizing: border-box; height: 30px; font-size: 13px; }
+  .role.fixed { display: inline-flex; align-items: center; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; color: var(--ink-2); background: var(--surface-2); }
+  input.e { width: 210px; padding: 5px 7px; }
+  input.e.need { border-color: var(--warning); }
+  input.n { width: 56px; padding: 4px 6px; text-align: right; }
+  .acts { display: flex; gap: 6px; }
+  .bell { width: 28px; height: 28px; flex: 0 0 28px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; border: 1px solid var(--border); background: var(--surface-2); cursor: pointer; }
+  .bell:disabled { cursor: default; }
+  .bell svg { width: 16px; height: 16px; display: block; }
+  .bell .b { fill: none; stroke: var(--ink-2); stroke-width: 1.3; stroke-linejoin: round; }
+  .bell .x { stroke: var(--ink-2); stroke-width: 1.4; stroke-linecap: round; }
+  .bell.on { background: color-mix(in srgb, var(--accent) 18%, transparent); border-color: var(--accent); }
+  .bell.on .b { fill: var(--accent); stroke: var(--accent); }
+  .bell.on .x { display: none; }
+  .bell.demo { width: 18px; height: 18px; flex-basis: 18px; vertical-align: -5px; cursor: default; }
+  .bell.demo svg { width: 12px; height: 12px; }
+  .hidden { visibility: hidden; }
+  .addrow { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .note { color: var(--ink-2); font-size: 12px; margin-top: 8px; }
+  .akv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 16px; font-size: 13px; align-items: center; overflow-wrap: anywhere; }
+  .akv .k { color: var(--ink-2); }
+  .tag { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; color: #fff; }
+  a.lk { color: var(--accent); }
+  dialog.del { max-width: 460px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--ink); padding: 18px 20px; }
+  dialog.del::backdrop { background: rgba(0,0,0,.55); }
+  dialog.del h4 { margin: 0 0 10px; font-size: 16px; }
+  dialog.del .warnbox { border-left: 3px solid var(--critical); background: color-mix(in srgb, var(--critical) 12%, transparent); padding: 8px 10px; border-radius: 4px; font-size: 13px; }
+  dialog.del ul { padding-left: 18px; font-size: 13px; }
+  dialog.del input { width: 100%; box-sizing: border-box; font: 15px ui-monospace, monospace; padding: 7px 9px; margin: 4px 0 6px; }
+  dialog.del .btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+  button.danger { background: var(--critical); color: #fff; border-color: var(--critical); }
+  button.danger:disabled { opacity: .45; cursor: default; }
+  /* Shutdown Points (standalone Pi with NUT) */
+  :is(#points, #unitConfig, #epaper) { --sp-bad: #ff7b7b; --sp-line: #a8a8a8; max-width: 760px; }
+  @media (prefers-color-scheme: light) { :root:where(:not([data-theme="dark"])) :is(#points, #unitConfig, #epaper) { --sp-bad: #b3191b; --sp-line: #6b6b6b; } }
+  :root[data-theme="light"] :is(#points, #unitConfig, #epaper) { --sp-bad: #b3191b; --sp-line: #6b6b6b; }
+  #points [hidden] { display: none !important; }
+  #points fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+  .sp-cover { border-left: 4px solid var(--accent); background: var(--surface-2); border-radius: 4px; padding: 8px 12px; }
+  .sp-cover b { display: block; }
+  .sp-about { color: var(--ink-2); font-size: 13px; margin: 10px 0 0; max-width: 76ch; }
+  .sp-scale { margin: 30px 11px 4px; position: relative; height: 12px; border-radius: 3px; background: var(--axis); }
+  .sp-scale i { position: absolute; top: 0; bottom: 0; }
+  .sp-scale .sp-top { left: 0; border-radius: 3px 0 0 3px; background: repeating-linear-gradient(135deg, var(--surface-2) 0 4px, var(--axis) 4px 6px); }
+  .sp-scale .sp-low { right: 0; border-radius: 0 3px 3px 0; background: var(--warning); }
+  .sp-scale .sp-tick { width: 2px; margin-left: -1px; top: -4px; bottom: -4px; background: var(--ink); }
+  .sp-scale .sp-tick .sp-no { position: absolute; bottom: 100%; left: 1px; transform: translateX(-50%); font-style: normal; }
+  .sp-ends { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink-2); margin: 6px 0 14px; }
+  .sp-no { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 4px; border-radius: 999px; font-size: 12px; font-weight: 700; background: var(--ink); color: var(--surface); }
+  .sp-no.sp-r { background: var(--warning); color: #1a1a1a; }
+  .sp-row { display: grid; grid-template-columns: 24px minmax(0, 1fr) 176px 150px; gap: 4px 14px; align-items: start; padding: 10px 0; border-top: 1px solid var(--grid); }
+  .sp-row.sp-heads { border-top: 0; padding: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--ink-2); }
+  .sp-row > .sp-no { margin-top: 7px; }
+  .sp-name { font-weight: 600; padding-top: 7px; overflow-wrap: anywhere; }
+  .sp-name small { display: block; font-weight: 400; font-size: 12px; color: var(--ink-2); }
+  .sp-modes { display: inline-flex; margin-top: 8px; max-width: 100%; border: 1px solid var(--sp-line); border-radius: 7px; background: var(--surface-2); }
+  .sp-modes button { flex: 1 1 auto; border: 0; border-radius: 0; background: none; color: var(--ink-2); font-size: 12px; padding: 5px 9px; white-space: nowrap; }
+  .sp-modes button + button { border-left: 1px solid var(--sp-line); }
+  .sp-modes [aria-pressed=true] + button, .sp-modes button + [aria-pressed=true] { border-left-color: var(--ink); }   /* stands out against the blue too */
+  .sp-modes button:first-child { border-radius: 6px 0 0 6px; } .sp-modes button:last-child { border-radius: 0 6px 6px 0; }
+  .sp-modes button:focus-visible { position: relative; z-index: 1; }   /* the whole focus ring, over its neighbours */
+  .sp-modes button[aria-pressed=true] { background: var(--accent); color: #fff; font-weight: 600; }
+  .sp-f { min-width: 0; }
+  .sp-note { grid-column: 2 / -1; color: var(--ink-2); font-size: 13px; margin: 4px 0 0; max-width: 76ch; }
+  .sp-f label { display: block; font-weight: 600; margin-bottom: 4px; }
+  .sp-row .sp-f label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .sp-in { display: flex; align-items: center; gap: 8px; }
+  .sp-in input { flex: 1; min-width: 0; width: 100%; padding: 8px 10px; text-align: right; font-variant-numeric: tabular-nums; }
+  .sp-in span { color: var(--ink-2); flex: 0 0 24px; }
+  .sp-hint span { display: block; }
+  .sp-hint { font-size: 12px; color: var(--ink-2); margin-top: 4px; }
+  .sp-err { font-size: 13px; color: var(--sp-bad); margin-top: 4px; }
+  .sp-hint:empty, .sp-err:empty { display: none; }
+  .sp-basis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 24px; padding: 14px 0 4px; }
+  .sp-how { color: var(--ink-2); font-size: 13px; margin: 12px 0 0; padding-left: 18px; max-width: 80ch; }
+  .sp-how li { margin-top: 3px; } .sp-how b { color: var(--ink); font-weight: 600; }
+  .sp-ack { border-top: 1px solid var(--grid); padding-top: 14px; }
+  .sp-ack label { display: flex; gap: 10px; align-items: flex-start; max-width: 76ch; }
+  .sp-ack input { flex: none; width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--accent); }
+  .sp-foot { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-top: 14px; }
+  .sp-foot [role] { flex: 1 1 260px; font-size: 13px; overflow-wrap: anywhere; }
+  .sp-ok { color: var(--good-text); } .sp-bad { color: var(--sp-bad); }
+  #points input[aria-invalid=true] { border-color: var(--sp-bad); }
+  #points input[type=checkbox][aria-invalid=true] { outline: 2px solid var(--sp-bad); outline-offset: 2px; }
+  #points :is(input, button):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  @media (max-width: 760px) {   /* below this the unit buttons no longer fit beside the boxes */
+    .sp-row { grid-template-columns: 24px minmax(0, 1fr) minmax(0, 1fr); gap: 8px 12px; padding: 14px 0; }
+    .sp-row.sp-heads { display: none; }
+    .sp-row > .sp-no { margin-top: 0; }
+    .sp-id { grid-column: 2 / -1; }
+    .sp-name { padding-top: 0; }
+    .sp-modes { display: flex; } .sp-modes button { padding: 5px 6px; }
+    .sp-row .sp-id + .sp-f { grid-column-start: 2; }
+    .sp-row .sp-f label { position: static; width: auto; height: auto; clip-path: none; white-space: normal; font-size: 13px; }
+  }
+  @media (max-width: 620px) {
+    .sp-basis { grid-template-columns: minmax(0, 1fr); }
+  }
+  #spRows { container-type: inline-size; }
+  @container (max-width: 336px) { .sp-row :is(.sp-f:has(+ .sp-f), .sp-f + .sp-f) label { display: flex; align-items: flex-end; min-height: 2.8em; } }   /* the label beside it wraps here: keep both boxes level */
+  @media (pointer: coarse) { #points button { min-height: 40px; } }
+  /* Unit Configuration: names, codes and NUT IDs. Shares the error colours and form foot with Shutdown Points */
+  #unitConfig [hidden] { display: none !important; }
+  #unitConfig fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+  #unitConfig input[aria-invalid=true] { border-color: var(--sp-bad); }
+  #unitConfig input[type=checkbox][aria-invalid=true] { outline: 2px solid var(--sp-bad); outline-offset: 2px; }
+  #unitConfig :is(input, button, section):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #unitConfig h4 { font-size: 15px; margin: 0; overflow-wrap: anywhere; min-width: 0; }
+  .uc-lead { color: var(--ink-2); font-size: 13px; margin: 0 0 14px; max-width: 76ch; }
+  .uc-box { border-left: 4px solid var(--accent); background: var(--surface-2); border-radius: 4px; padding: 10px 12px; margin-bottom: 14px; font-size: 13px; overflow-wrap: anywhere; }
+  .uc-box b { display: block; font-size: 14px; } .uc-box p { margin: 4px 0 0; max-width: 76ch; }
+  .uc-box.warn { border-left-color: var(--warning); }
+  .uc-wait { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; } .uc-wait > div { flex: 1 1 300px; min-width: 0; }
+  .uc-part { border-top: 1px solid var(--grid); padding: 14px 0 16px; }
+  .uc-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-bottom: 10px; }
+  .uc-head .muted { font-size: 13px; }
+  .uc-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+  .uc-f { min-width: 0; } .uc-f label { display: block; font-weight: 600; margin-bottom: 4px; } .uc-f input { width: 100%; padding: 8px 10px; }
+  .uc-nut { margin-top: 12px; font-size: 13px; } .uc-nut > span { display: block; color: var(--ink-2); font-size: 12px; font-weight: 600; margin-bottom: 4px; }
+  .uc-list { display: flex; flex-wrap: wrap; gap: 6px 8px; }
+  #unitConfig code { font: 600 12.5px/1.4 ui-monospace, Consolas, "DejaVu Sans Mono", monospace; overflow-wrap: anywhere; min-width: 0; }
+  .uc-id { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); }
+  .uc-id code { padding: 4px 9px; }
+  .uc-id button { border: 0; border-left: 1px solid var(--border); border-radius: 0 6px 6px 0; background: none; color: var(--accent); font-size: 12px; padding: 5px 10px; flex: none; min-width: 62px; }
+  .uc-old code { color: var(--ink-2); font-weight: 400; border: 1px dashed var(--axis); border-radius: 6px; padding: 3px 8px; }
+  .uc-site + .uc-site { border-top: 2px solid var(--axis); margin-top: 6px; padding-top: 16px; }
+  .uc-site > .uc-part { border-top: 1px solid var(--grid); padding-top: 14px; }
+  .uc-cmp { width: 100%; border-collapse: collapse; font-size: 13px; margin: 6px 0 16px; table-layout: fixed; }
+  .uc-cmp :is(th, td) { text-align: left; vertical-align: top; padding: 7px 10px 7px 0; border-bottom: 1px solid var(--grid); overflow-wrap: anywhere; }
+  .uc-cmp th { color: var(--ink-2); font-size: 12px; font-weight: 600; }
+  .uc-cmp .same { color: var(--ink-2); }
+  .uc-cmp .new code, .uc-cmp b { color: var(--ink); }
+  .uc-gone { border: 1px solid var(--warning); border-radius: 999px; padding: 1px 8px; font-size: 12px; font-weight: 600; }
+  @media (max-width: 620px) {
+    .uc-grid { grid-template-columns: minmax(0, 1fr); }
+    .uc-cmp tr:first-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .uc-cmp tr { display: block; padding: 8px 0; border-bottom: 1px solid var(--grid); }
+    .uc-cmp td { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 0 10px; border: 0; padding: 2px 0; }
+    .uc-cmp td::before { content: attr(data-l); color: var(--ink-2); font-size: 12px; }
+    #unitConfig .sp-foot button { flex: 1 1 100%; }
+  }
+  .uc-map { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 14px; font-size: 13px; }
+  .uc-map > div { flex: 1 1 300px; min-width: 0; } .uc-map p { margin: 2px 0 0; color: var(--ink-2); max-width: 70ch; }
+  .uc-map .k { display: block; color: var(--ink-2); font-size: 12px; font-weight: 600; margin-bottom: 2px; }
+  .uc-map.clash > div { border-left: 4px solid var(--warning); padding-left: 10px; }
+  .uc-map button { flex: none; }
+  dialog.map { width: 460px; max-width: calc(100vw - 24px); }
+  #unitConfig dialog.map h4 { margin: 0 0 8px; font-size: 16px; overflow-wrap: anywhere; } dialog.map p { margin: 0 0 14px; font-size: 13px; color: var(--ink-2); }
+  dialog.map label { display: block; font-weight: 600; margin: 12px 0 4px; } dialog.map :is(input, select) { width: 100%; padding: 8px 10px; }
+  dialog.map .err { font-size: 13px; margin-top: 12px; color: var(--sp-bad, var(--critical)); overflow-wrap: anywhere; } dialog.map .err:empty { display: none; }
+  dialog.map .btns { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+  dialog.map :is(input, select, button):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  @media (max-width: 620px) { .uc-map button { flex: 1 1 100%; } }
+  @media (pointer: coarse) { #unitConfig button, dialog.map button { min-height: 40px; } }
+  /* E-paper Display (standalone Pi). Shares the status box and form foot with the cards above */
+  #epaper [hidden] { display: none !important; }
+  #epaper fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+  #epaper :is(input, button):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #epaper input { flex: none; margin: 3px 0 0; accent-color: var(--accent); }
+  #epaper fieldset:disabled label { opacity: .6; cursor: default; }
+  .uc-box.good { border-left-color: var(--good); } .uc-box.bad { border-left-color: var(--critical); }
+  .ep-on { display: flex; gap: 10px; align-items: flex-start; font-weight: 600; }
+  .ep-on small, .ep-turn small { display: block; font-size: 12px; font-weight: 400; color: var(--ink-2); }
+  .ep-turn { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
+  .ep-turn label { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; cursor: pointer; }
+  .ep-turn label:has(:checked) { border-color: var(--accent); background: var(--surface-2); }
+  #epNote { margin: 14px 0 0; }
+  @media (max-width: 620px) { .ep-turn { grid-template-columns: minmax(0, 1fr); } #epaper .sp-foot button { flex: 1 1 100%; } }
+  @media (pointer: coarse) { #epaper button { min-height: 40px; } }
+</style>
+</head>
+<body>
+<header><div class="brand">Pecron NUT · Admin</div><div style="flex:1"></div><a href="/account" style="color:var(--accent)">Account</a>&nbsp;·&nbsp;<a href="/" style="color:var(--accent)">Back to dashboard</a></header>
+<main>
+  <div class="card" id="fleet" style="display:none"></div>
+  <div class="card" id="unitConfig" style="display:none">
+    <h3><span>Unit Configuration</span> <small id="ucState"></small></h3>
+    <div id="ucLoad" role="status">Loading unit configuration…</div>
+    <div class="uc-box warn uc-wait" id="ucPending" role="status" hidden><div><b>Waiting for the monitor to refresh</b><p>The names and codes below are saved. The Overview and NUT server use them once the monitor refreshes. This page checks again by itself.</p></div><button type="button" id="ucRefresh">Refresh status</button></div>
+    <form id="ucForm" novalidate autocomplete="off" hidden><fieldset id="ucFields">
+      <p class="uc-lead">Names and codes shown on the Overview and in NUT IDs. History stays with each unit when you change them.</p>
+      <div class="uc-part">
+        <div class="uc-head"><h4>Location</h4></div>
+        <div class="uc-grid" id="ucLocation"></div>
+      </div>
+      <div id="ucUnits"></div>
+      <div class="sp-foot"><button class="primary" id="ucReview">Review changes</button><button type="button" id="ucUndo" hidden>Undo edits</button><div id="ucMsg" role="status"></div><button type="button" id="ucReload" hidden>Load the saved settings</button></div>
+    </fieldset></form>
+    <section id="ucPlan" aria-labelledby="ucPlanTitle" tabindex="-1" hidden>
+      <div class="uc-head"><h4 id="ucPlanTitle">Review changes</h4><span class="muted">Nothing is saved yet</span></div>
+      <div id="ucWarn"></div>
+      <div id="ucDiff"></div>
+      <div class="sp-ack"><label for="ucAck"><input type="checkbox" id="ucAck" aria-describedby="ucAck-e"> <span id="ucAckText"></span></label><div class="sp-err" id="ucAck-e"></div></div>
+      <div class="sp-foot"><button type="button" class="primary" id="ucApply">Save changes</button><button type="button" id="ucBack">Back to editing</button><div id="ucPlanMsg" role="status"></div><button type="button" id="ucPlanReload" hidden>Load the saved settings</button></div>
+    </section>
+    <div id="ucSites" hidden></div>
+  </div>
+  <div class="card" id="points" style="display:none">
+    <h3><span>Shutdown Points</span> <small id="spState"></small></h3>
+    <div id="spLoad" role="status">Loading shutdown points…</div>
+    <form id="spForm" novalidate autocomplete="off" hidden><fieldset id="spFields">
+      <div class="sp-cover"><b>Practice only</b>The Pi records when it would have told each group to shut down. It doesn't tell any machine to shut down, and it never switches power.</div>
+      <p class="sp-about" id="spAbout"></p>
+      <div class="sp-basis" id="spBasis"></div>
+      <ul class="sp-how">
+        <li>Each point is saved as a fixed number of whole Wh. Runtime and battery % are other ways to enter or read the same point.</li>
+        <li><b>Runtime remaining</b> is the estimated minutes until the battery is empty, at the full load and 90&nbsp;% efficiency. It includes the reserve, so less of it is usable. Real runtime varies.</li>
+        <li><b>Battery %</b> is of the smallest unit's usable energy. <span id="spSoc"></span></li>
+      </ul>
+      <div aria-hidden="true"><div class="sp-scale" id="spScale"></div><div class="sp-ends"><span id="spFull"></span><span>Empty</span></div></div>
+      <div class="sp-row sp-heads" aria-hidden="true"><span></span><span>Group</span><span>Shut down at</span><span>Shutdown time required</span></div>
+      <div id="spRows"></div>
+      <div class="sp-ack"><label for="spAck"><input type="checkbox" id="spAck" aria-describedby="spAck-e"> <span>I understand these points rely on estimates. The energy left and the time left can both be wrong, and they change with load, temperature and battery age. Saving them doesn't protect any machine.</span></label><div class="sp-err" id="spAck-e"></div></div>
+      <div class="sp-foot"><button class="primary" id="spSave">Save shutdown points</button><div id="spMsg" role="status"></div></div>
+    </fieldset></form>
+  </div>
+  <div class="card" id="epaper" style="display:none">
+    <h3><span>E-paper Display</span> <small>optional · one per Pi</small></h3>
+    <div id="epLoad" role="status"></div>
+    <div class="uc-box uc-wait" id="epBox" hidden><div role="status"><b id="epTitle"></b><p id="epText"></p></div><button type="button" id="epCheck">Check again</button></div>
+    <form id="epForm" autocomplete="off" hidden><fieldset id="epFields">
+      <label class="ep-on"><input type="checkbox" id="epOn" aria-describedby="epModel"> <span>Turn on the display<small id="epModel">Only for the Waveshare 3.97&nbsp;inch e-Paper HAT+, black and white, 800&nbsp;×&nbsp;480. Leave this off for any other display.</small></span></label>
+      <div class="ep-turn" id="epTurn" role="radiogroup" aria-label="Display rotation">
+        <label><input type="radio" name="epRotate" value="0"><span>Standard<small>The usual way up</small></span></label>
+        <label><input type="radio" name="epRotate" value="180"><span>Rotated 180°<small>If the picture is upside down</small></span></label>
+      </div>
+      <div class="uc-box" id="epNote" role="status"><b id="epNoteTitle"></b><p id="epNoteText"></p></div>
+      <div class="sp-foot"><button class="primary" id="epSave">Save display settings</button><div id="epMsg" role="status"></div></div>
+    </fieldset></form>
+  </div>
+  <div class="card">
+    <h3><span>Users</span> <small><input id="find" placeholder="Find user or email…" style="width:200px"></small></h3>
+    <div class="scroller"><table class="t striped" id="users"></table></div>
+    <h3 style="margin-top:16px">Add User</h3>
+    <div class="addrow">
+      <input id="nu" placeholder="Username" autocomplete="off" style="width:150px">
+      <input id="ne" placeholder="Email (required)" autocomplete="off" style="width:220px">
+      <input id="np" type="password" placeholder="Password (10+)" title="At least 10 characters" minlength="10" autocomplete="new-password" style="width:150px">
+      <label id="nglobal" style="display:none"><input type="checkbox" id="ng"> Global Admin</label>
+      <button class="primary" id="add">Add</button>
+    </div>
+    <div class="note">A new user has no site access until it's given under Site Access (a global admin has every site). Viewer &lt; operator (AC control, outage flags, acknowledge and mute alerts) &lt; admin (thresholds, users, alert settings) · 2FA is required for operators and admins. After a restore, anyone who had it must set it up again.</div>
+    <div id="msg" style="margin-top:8px"></div>
+  </div>
+  <div class="card" id="sessCard" style="display:none">
+    <h3><span id="sessTitle">Sessions</span> <small>signing out ends that browser's access right away</small></h3>
+    <div class="scroller"><table id="sess"></table></div>
+    <div style="display:flex;gap:8px;margin-top:10px;align-items:center"><button id="sessAll">Sign out all their sessions</button><button id="sessClose">Close</button><span id="smsg"></span></div>
+  </div>
+  <div class="card">
+    <h3><span>Site Access</span> <small id="legend"></small></h3>
+    <div class="scroller"><table class="t striped" id="access"></table></div>
+    <div class="note">Each cell: the role at that site (— = no access), then the bell for that site's alert emails. The bell starts on for operators and admins, off for viewers; promoting turns it on, demoting leaves it. A grayed-out user has no email, so gets no alert emails (hover the name). Users can't turn their own alert emails off.</div>
+    <div id="amsg" style="margin-top:8px"></div>
+  </div>
+  <div class="card">
+    <h3><span>Site Alerts</span> <small>repeats stop once someone acknowledges · changes are logged</small></h3>
+    <div class="scroller"><table class="t striped" id="siteAlerts"></table></div>
+    <div class="note">Alert After: how long the grid must be out before alerts go out (shorter outages send nothing). Pushover repeats its emergency alert until someone acknowledges; email sends a reminder. Mute For… holds Pushover and email for maintenance. All sites share one Pushover delivery group.</div>
+    <div id="nmsg" style="margin-top:8px"></div>
+  </div>
+  <div class="card" id="channels" style="display:none;max-width:720px">
+    <h3><span>Alert Channels</span> <small>shared by all sites · global admins</small></h3>
+    <div id="notify"></div>
+    <div class="akv" id="chan" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--grid)"></div>
+  </div>
+  <div class="card"><h3><span>Audit Log</span> <small>who did what, newest first</small></h3><div class="scroller"><table class="t striped" id="audit"></table></div></div>
+</main>
+<script src="/static/sessions.js"></script>
+<script src="/static/alerts.js"></script>
+<script src="/static/notifications.js"></script>
+<script src="/static/fleet.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const { esc, post } = PNUT_S;
+let POINTS = null, NOTIFY = null, FLEET = null, EMAIL_REQ = null, SESS_USER = null, USERS = [], ME_GLOBAL = false, SITES = [], ME = null, UC_ON = false, EP_ON = false;
+// Shortest password the server accepts: it fills this in when it serves the page; 10 when it doesn't.
+const PW_MIN = Number('__PNUT_PASSWORD_MIN__') || 10;
+const pwShort = p => [...p].length < PW_MIN ? `The password needs at least ${PW_MIN} characters.` : '';
+$('np').placeholder = `Password (${PW_MIN}+)`; $('np').title = `At least ${PW_MIN} characters`; $('np').minLength = PW_MIN;
+const ROLES = ['none', 'viewer', 'operator', 'admin'];
+const ROLE_LABEL = { none: '—', viewer: 'Viewer', operator: 'Operator', admin: 'Admin' };
+const BELL = '<svg viewBox="0 0 16 16" aria-hidden="true"><path class="b" d="M8 1.8a3.9 3.9 0 0 0-3.9 3.9v2.7L2.7 11h10.6l-1.4-2.6V5.7A3.9 3.9 0 0 0 8 1.8Z"/><path class="b" d="M6.3 12.4a1.8 1.8 0 0 0 3.4 0Z"/><path class="x" d="M2.5 2.5l11 11"/></svg>';
+const bell = (on, attrs = '', hidden = false, disabled = false) => `<button class="bell${on ? ' on' : ''}${hidden ? ' hidden' : ''}" ${attrs} ${disabled ? 'disabled' : ''} aria-pressed="${on}" title="${on ? 'Alert emails on' : 'Alert emails off'}${disabled ? '' : ' (click to change)'}">${BELL}</button>`;
+function say(el, text, ok) { $(el).className = ok ? 'ok' : 'err'; $(el).textContent = text; }
+async function err(r) { return (await r.json().catch(() => ({}))).error || `failed (${r.status})`; }
+const uname = u => `<span class="uname" title="${esc(u.username)}${u.email ? '' : ' · No email: gets no alert emails until one is set under Users'}">${esc(u.username)}</span>${u.disabled ? ' <span class="muted">(disabled)</span>' : ''}`;
+const hm = t => new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+
+async function load() {
+  const named = ucNamed;
+  const r = await fetch('/api/users'); if (r.status === 401) return location.href = '/login'; if (!r.ok) { document.querySelector('main').textContent = 'Admins only.'; return; }
+  const d = await r.json(); SITES = d.sites; USERS = d.users; ME_GLOBAL = d.me_global;
+  ME = ME || await (await fetch('/api/me')).json();
+  emailRule(ME.email_required); drawUsers(); drawAccess(); if (named !== ucNamed) ucLabels();
+  if (ME_GLOBAL && !NOTIFY) {
+    $('channels').style.display = '';
+    NOTIFY = PNUT_NOTIFY.mount($('notify'), { onChange: d => { if (d && emailRule(d.email_required)) drawUsers(); if (d) { loadNotify(); loadAudit(); } } });
+  } else NOTIFY?.reload();
+  if (ME_GLOBAL && !FLEET) FLEET = window.PNUT_FLEET?.mount($('fleet'), { onChange: loadAudit });
+  $('nglobal').style.display = ME_GLOBAL ? '' : 'none';
+  if (ME_GLOBAL && ME.nut_points === true && !POINTS) { POINTS = true; $('points').style.display = ''; loadPoints(); }
+  if ((ME.unit_config === true || ME.unit_inventory === true) && !UC_ON) { UC_ON = true; $('unitConfig').style.display = ''; loadUnitConfig(); }
+  if (ME_GLOBAL && ME.unit_config === true && !EP_ON) { EP_ON = true; loadDisplay(); }   // unit_config: only this Pi's own dashboard says yes
+  if (SESS_USER) showSess(SESS_USER);
+  loadNotify(); loadAudit();
+}
+
+// An email address is only required while alert emails are on. Returns true when that changed.
+function emailRule(required) {
+  const was = EMAIL_REQ; EMAIL_REQ = (NOTIFY?.data ?? { email_required: required }).email_required !== false;
+  $('ne').placeholder = `Email (${EMAIL_REQ ? 'required' : 'optional'})`;
+  return was !== EMAIL_REQ;
+}
+// ---- Users: the account itself
+function drawUsers() {
+  const need = u => Object.values(u.roles).some(x => x === 'operator' || x === 'admin');
+  const tfa = u => u.twofa ? '<span class="pill" style="background:var(--good)">On</span>' : need(u) || u.reenroll === true ? `<span class="pill" style="background:var(--warning);color:#1a1a1a" title="${need(u) ? 'Required for this role: they set it up at their next sign-in' : 'Had two-factor sign-in before the restore: they set it up again at their next sign-in'}">Needed</span>` : '<span class="muted">Off</span>';
+  const g = u => `<td class="gc"><input type="checkbox" data-global="1" ${u.global_admin ? 'checked' : ''} ${ME_GLOBAL ? '' : 'disabled'} title="${ME_GLOBAL ? 'Global admin: admin on every site, including new ones' : 'Only a global admin can change this'}"></td>`;
+  const email = u => u.manage ? `<input class="e${u.email || !EMAIL_REQ ? '' : ' need'}" data-email="1" value="${esc(u.email || '')}" placeholder="${EMAIL_REQ ? 'Email needed for alerts' : 'Email (optional)'}">` : `<span class="muted">${esc(u.email || '—')}</span>`;
+  const acts = u => u.manage ? `<div class="acts"><button data-a="pw">Reset Password</button>${u.twofa ? '<button data-a="tfa">Reset 2FA</button>' : ''}<button data-a="dis">${u.disabled ? 'Enable' : 'Disable'}</button>${u.disabled && ME_GLOBAL ? '<button data-a="del" class="danger">Delete…</button>' : ''}</div>`
+    : `<span class="muted" title="Password, 2FA, sessions and disabling are managed by a global admin or an admin of all their sites">${u.global_admin ? 'Global admin' : 'Also on other sites'}: managed elsewhere</span>`;
+  $('users').innerHTML = `<tr><th>User</th><th>Email</th><th class="gh" title="Admin on every site, including new ones; only global admins can change it">Global<br>Admin</th><th>2FA</th><th class="num">Sessions</th><th></th></tr>` +
+    USERS.map(u => `<tr data-id="${u.id}" data-find="${esc((u.username + ' ' + (u.email || '')).toLowerCase())}"><td>${uname(u)}${u.other_sites ? ` <span class="muted">+${u.other_sites} other site${u.other_sites > 1 ? 's' : ''}</span>` : ''}</td><td>${email(u)}</td>${g(u)}
+      <td>${tfa(u)}</td><td class="num">${u.manage ? `<a href="#" data-a="sess" class="lk">${u.sessions}</a>` : u.sessions}</td><td>${acts(u)}</td></tr>`).join('');
+  filter();
+}
+// ---- Site Access: role and alert emails per site
+function drawAccess() {
+  $('legend').innerHTML = `<span class="bell on demo">${BELL}</span> alert emails on · <span class="bell demo">${BELL}</span> off · click to change`;
+  const cell = (u, s) => {
+    const role = u.roles[s.id], on = !!(u.alerts || {})[s.id];
+    if (u.global_admin) return `<td><div class="cell2"><span class="role fixed">Admin (Global)</span>${bell(on, `data-bell="${s.id}"`, false, !ME_GLOBAL)}</div></td>`;
+    return `<td><div class="cell2"><select class="role" data-site="${esc(s.id)}">${ROLES.map(r => `<option value="${r}" ${r === (role || 'none') ? 'selected' : ''}>${ROLE_LABEL[r]}</option>`).join('')}</select>${bell(on, `data-bell="${s.id}"`, !role)}</div></td>`;
+  };
+  $('access').innerHTML = `<tr><th>User</th>${SITES.map(s => `<th>${esc(s.name)}</th>`).join('')}</tr>` +
+    USERS.map(u => `<tr data-id="${u.id}" class="${u.email ? '' : 'noemail'}" data-find="${esc((u.username + ' ' + (u.email || '')).toLowerCase())}"><td>${uname(u)}</td>${SITES.map(s => cell(u, s)).join('')}</tr>`).join('');
+  filter();
+}
+function filter() {
+  const q = $('find').value.trim().toLowerCase();
+  document.querySelectorAll('#users tr[data-find], #access tr[data-find]').forEach(tr => { tr.style.display = !q || tr.dataset.find.includes(q) ? '' : 'none'; });
+}
+$('find').oninput = filter;
+
+$('users').onchange = async e => {
+  const tr = e.target.closest('tr'), u = USERS.find(x => String(x.id) === tr.dataset.id);
+  if (e.target.dataset.global) {
+    const on = e.target.checked;
+    if (!confirm(on ? `Make ${u.username} a global admin? They become admin on every site (also new ones) and site admins can no longer change their account.` : `Remove global admin from ${u.username}? They keep only their per-site roles.`)) { e.target.checked = !on; return; }
+    const r = await post(`/api/users/${tr.dataset.id}`, { global_admin: on });
+    say('msg', r.ok ? 'Saved.' : await err(r), r.ok); return load();
+  }
+  if (e.target.dataset.email) {
+    const r = await post(`/api/users/${tr.dataset.id}`, { email: e.target.value.trim() });
+    say('msg', r.ok ? `Email saved for ${u.username}.` : await err(r), r.ok); return load();
+  }
+};
+$('access').onchange = async e => {
+  const tr = e.target.closest('tr'), site = e.target.dataset.site; if (!site) return;
+  const r = await post(`/api/users/${tr.dataset.id}`, { roles: { [site]: e.target.value } });
+  say('amsg', r.ok ? 'Role saved.' : await err(r), r.ok); load();
+};
+$('access').onclick = async e => {
+  const b = e.target.closest('button[data-bell]'); if (!b || b.disabled) return;
+  const tr = b.closest('tr'), on = !b.classList.contains('on');
+  const r = await post(`/api/users/${tr.dataset.id}`, { alerts: { [b.dataset.bell]: on } });
+  say('amsg', r.ok ? `Alert emails ${on ? 'on' : 'off'}.` : await err(r), r.ok); load();
+};
+async function showSess(id) {
+  SESS_USER = id;
+  const u = USERS.find(x => String(x.id) === String(id)); if (!u) return;
+  const r = await fetch(`/api/users/${id}/sessions`); if (!r.ok) return;
+  $('sessCard').style.display = ''; $('sessTitle').textContent = `Sessions of ${u.username}`;
+  $('sess').innerHTML = PNUT_S.table(await r.json(), { admin: true });
+}
+$('sess').onclick = async e => {
+  const b = e.target.closest('[data-end]'); if (!b) return;
+  const r = await post(`/api/users/${SESS_USER}/sessions/${b.dataset.end}/end`);
+  say('smsg', r.ok ? 'Signed out.' : await err(r), r.ok); load();
+};
+$('sessAll').onclick = async () => {
+  const u = USERS.find(x => String(x.id) === String(SESS_USER));
+  if (!confirm(`Sign out every session of ${u.username}? They will need to sign in again.`)) return;
+  const r = await post(`/api/users/${SESS_USER}`, { end_sessions: true });
+  say('smsg', r.ok ? 'All their sessions were signed out.' : await err(r), r.ok); load();
+};
+$('sessClose').onclick = () => { SESS_USER = null; $('sessCard').style.display = 'none'; };
+$('users').onclick = async e => {
+  const b = e.target.closest('button, a[data-a]'); if (!b) return; const tr = b.closest('tr'), id = tr.dataset.id;
+  e.preventDefault();
+  const u = USERS.find(x => String(x.id) === String(id));
+  if (b.dataset.a === 'sess') return showSess(id);
+  if (b.dataset.a === 'tfa') {
+    if (!confirm(`Remove two-factor sign-in for ${u.username} and sign them out everywhere? If their role needs it, they set it up again at their next sign-in.`)) return;
+    const r = await post(`/api/users/${id}`, { reset_2fa: true }); say('msg', r.ok ? '2FA reset; their sessions were signed out.' : await err(r), r.ok);
+    return load();
+  }
+  if (b.dataset.a === 'pw') {
+    const p = prompt(`New password for ${u.username} (${PW_MIN}+ characters):`); if (!p) return;
+    if (pwShort(p)) return say('msg', pwShort(p), false);
+    const r = await post(`/api/users/${id}`, { password: p }); say('msg', r.ok ? 'Password reset; their sessions were signed out.' : await err(r), r.ok);
+  } else if (b.dataset.a === 'del') {
+    return openDelete(u);
+  } else if (b.dataset.a === 'dis') {
+    const r = await post(`/api/users/${id}`, { disabled: !u.disabled }); say('msg', r.ok ? 'Saved.' : await err(r), r.ok);
+  }
+  load();
+};
+function openDelete(u) {
+  const d = document.createElement('dialog'); d.className = 'del';
+  const n = esc(u.username);
+  d.innerHTML = `<h4>Delete ${n}?</h4>
+    <div class="warnbox">This can't be undone. It removes ${n}'s sign-in, password, 2FA, sessions, site roles, alert boxes and email address.</div>
+    <ul><li>History stays: past audit entries and acknowledgements show <code>${n}~${(d => `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}-${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`)(new Date())}</code>.</li>
+      <li>The name <b>${n}</b> can be used again for a new account.</li>
+      <li>The delete itself is logged with ${n}'s email and roles.</li></ul>
+    <p>To confirm, type the username <b>${n}</b>:</p>
+    <input type="text" autocomplete="off" spellcheck="false" placeholder="${n}">
+    <div class="err"></div>
+    <div class="btns"><button type="button" data-x="no">Cancel</button><button type="button" class="danger" data-x="go" disabled>Delete ${n}</button></div>`;
+  document.body.append(d);
+  const inp = d.querySelector('input'), go = d.querySelector('[data-x=go]');
+  inp.oninput = () => { go.disabled = inp.value !== u.username; };
+  d.querySelector('[data-x=no]').onclick = () => d.close();
+  d.onclose = () => d.remove();
+  go.onclick = async () => {
+    go.disabled = true;
+    const r = await post(`/api/users/${u.id}`, { delete: true, confirm: inp.value });
+    if (!r.ok) { d.querySelector('.err').textContent = await err(r); go.disabled = false; return; }
+    const j = await r.json();
+    d.close(); say('msg', `${u.username} deleted; history now shows ${j.renamed}.`, true); load();
+  };
+  d.showModal(); inp.focus();
+}
+$('add').onclick = async () => {
+  if (pwShort($('np').value)) { say('msg', pwShort($('np').value), false); return $('np').focus(); }
+  const body = { username: $('nu').value, email: $('ne').value.trim(), password: $('np').value, roles: {} };
+  if (ME_GLOBAL && $('ng').checked) body.global_admin = true;
+  const r = await post('/api/users', body);
+  say('msg', r.ok ? 'User added. Give them site access under Site Access.' : await err(r), r.ok);
+  if (r.ok) { $('nu').value = ''; $('ne').value = ''; $('np').value = ''; $('ng').checked = false; }
+  load();
+};
+
+// ---- Shutdown Points: practice only, on a standalone Pi set up with NUT. One list of groups for every unit.
+const spNum = n => Number(n).toLocaleString('en-US');
+const spField = (id, label, unit, hint = '') => `<div class="sp-f"><label for="${id}">${label}</label><div class="sp-in"><input id="${id}" inputmode="numeric" maxlength="7" aria-describedby="${id}-h ${id}-e"><span id="${id}-u">${unit}</span></div><div class="sp-hint" id="${id}-h">${hint}</div><div class="sp-err" id="${id}-e"></div></div>`;
+// Every point is a whole number of Wh. The other two units only convert it, so changing units never changes it.
+//   wh     the point, or null while the box has nothing usable
+//   typed  what the box holds was typed in the current unit and not yet saved; false = the box shows a converted wh
+//   shown  the text we put in the box: seeing it again means nothing was really changed
+const SP_UNITS = { time: ['Runtime remaining', 'min'], pct: ['Battery %', '%'], wh: ['Wh', 'Wh'] }, SP_EFF = 0.9;
+let spPts = {};
+const spModes = (id, name) => `<div class="sp-modes" id="${id}-mode" role="group" aria-label="Units for ${esc(name)}">${Object.entries(SP_UNITS).map(([m, [t]]) => `<button type="button" data-mode="${m}" aria-pressed="false">${t}</button>`).join('')}</div>`;
+const spLoad = () => { const w = spInt('spLoadW'); return w >= 1 && w <= 3600 ? w : null; };
+const spMin = wh => wh * 60 * SP_EFF / spLoad();
+const spRound = x => String(x >= 1 ? Math.round(x * 10) / 10 : Number(x.toPrecision(2)));
+const spDur = min => { const m = Math.round(min); return min < 1 ? 'under 1\u00a0min' : m < 60 ? `${m}\u00a0min` : `${spNum(Math.floor(m / 60))}\u00a0h${m % 60 ? ` ${m % 60}\u00a0min` : ''}`; };
+const spPct = wh => `${spRound(wh / POINTS.capacity_wh * 100)}\u00a0%`;
+const spShow = p => p.wh === null ? '' : p.mode === 'wh' ? String(p.wh) : p.mode === 'pct' ? spRound(p.wh / POINTS.capacity_wh * 100) : spLoad() ? spRound(spMin(p.wh)) : '';
+// Typed text as { wh } or { why }: 'blank', 'load' (a good time, but no load to convert it with), 'small' (rounds to 0 Wh) or 'bad'.
+function spRead(p, text) {
+  const v = text.trim(), n = Number(v);
+  if (!v) return { why: 'blank' };
+  if (!(p.mode === 'wh' ? /^\d+$/ : /^\d+(\.\d+)?$/).test(v) || !(n > 0)) return { why: 'bad' };
+  if (p.mode === 'time' && !spLoad()) return { why: 'load' };
+  const wh = p.mode === 'wh' ? n : Math.round(p.mode === 'pct' ? n * POINTS.capacity_wh / 100 : n * spLoad() / (60 * SP_EFF));
+  return wh >= 1 ? { wh } : { why: 'small' };
+}
+function spPut(id) {                     // show the fixed Wh in the chosen unit
+  const p = spPts[id]; p.typed = false; p.why = ''; p.shown = $(id).value = spShow(p);
+}
+function spMode(id) {
+  const m = spPts[id].mode; $(id).inputMode = m === 'wh' ? 'numeric' : 'decimal'; $(`${id}-u`).textContent = SP_UNITS[m][1];
+  $(`${id}-mode`).querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === m));
+}
+function spType(id) {
+  const p = spPts[id], text = $(id).value;
+  if (p.fixed !== null && p.shown && text.trim() === p.shown) { p.wh = p.fixed; p.typed = false; p.why = ''; return; }
+  const r = spRead(p, text); p.typed = true; p.wh = r.wh ?? null; p.why = r.why || '';
+}
+function spSwitch(id, mode) {
+  const p = spPts[id]; if (p.mode === mode) return;
+  if (p.wh === null && $(id).value.trim()) {   // nothing to convert: keep the unit and what was typed
+    spUnfail(id); spFail(id, p.why === 'load' ? 'Units not changed. Enter the full load first, or clear this box.' : 'Units not changed. Correct this number first, or clear the box.');
+    return $(id).focus();
+  }
+  p.mode = mode; p.fixed = p.wh; spUnfail(id); spMode(id); spPut(id); spDraw();
+}
+// A new load moves only the times typed since the last save or unit change. Every other point keeps its Wh.
+function spLoadChanged() {
+  for (const id in spPts) {
+    const p = spPts[id];
+    spUnfail(id);
+    if (!p.typed) spPut(id);
+    else if (p.mode === 'time') {
+      p.fixed = null;  // the earlier display value was calculated at a different load
+      spType(id);
+    }
+  }
+}
+const spInt = id => { const v = $(id).value.trim(); return /^\d+$/.test(v) ? Number(v) : null; };
+async function spCall(body) {            // throws with .answered when the server itself said no
+  const r = body ? await post('/api/setup/points', body) : await fetch('/api/setup/points');
+  if (r.status === 401) { location.href = '/login'; throw Error('Sign in again.'); }
+  const d = await r.json().catch(() => null);
+  if (!r.ok || !Array.isArray(d?.groups)) throw Object.assign(Error(typeof d?.error === 'string' && d.error || `The request failed (${r.status}).`), { answered: !r.ok });
+  return d;
+}
+async function loadPoints() {
+  const l = $('spLoad'); l.className = ''; l.textContent = 'Loading shutdown points…';
+  try { spFill(await spCall()); l.hidden = true; $('spForm').hidden = false; spDraw(); }
+  catch (x) {
+    l.className = 'sp-bad'; l.textContent = (x.answered ? x.message : "The shutdown points didn't load.") + ' ';
+    const b = document.createElement('button'); b.type = 'button'; b.id = 'spRetry'; b.textContent = 'Try again'; b.onclick = loadPoints; l.append(b);
+  }
+}
+function spFill(d) {
+  POINTS = d;
+  $('spState').textContent = d.configured ? 'practice only · saved' : 'practice only · not set yet';
+  $('spAbout').textContent = `Groups would shut down in this order as the battery runs down. The same points apply to each unit separately. Set them for the smallest unit, which has ${spNum(d.capacity_wh)}\u00a0Wh of usable energy when full.`;
+  $('spFull').textContent = `Full · ${spNum(d.capacity_wh)}\u00a0Wh`;
+  const row = (id, name, small, badge, cls, label, more, attrs) => `<div class="sp-row" role="group" aria-labelledby="${name[0]}"${attrs}><span class="sp-no${cls}" aria-hidden="true">${badge}</span><div class="sp-id"><div class="sp-name" id="${name[0]}">${esc(name[1])}${small}</div>${spModes(id, name[1])}</div>${spField(id, label, 'Wh')}${more}</div>`;
+  $('spRows').innerHTML = d.groups.map((g, i) => row(`spWh${i}`, [`spName${i}`, g.label], '', i + 1, '', 'Shut down at', spField(`spMin${i}`, 'Shutdown time required', 'min'), ` data-group="${esc(g.name)}"`)).join('') +
+    row('spReserve', ['spNameR', 'Reserve'], '', 'R', ' sp-r', 'Turn off AC at', `<p class="sp-note" id="spReserveNote">At the reserve, AC would turn off so DC can keep the Pi running. If the Pi stays powered and AC control is armed, it can restore AC automatically once grid power is stable. The Pi can’t restart DC. The minutes shown assume full load. The Pi’s runtime depends on actual DC use.</p>`, '');
+  $('spBasis').innerHTML = spField('spLoadW', 'Full load per unit', 'W', "The most one unit normally powers, 1 to 3,600&nbsp;W. Changing it recalculates any runtime you've typed and not yet saved or switched to another unit. Every other point keeps its Wh.") +
+    spField('spMargin', 'Safety margin', '%', "1 to 50&nbsp;%. Taken off the charge the unit reports when the Pi has no count of its own. Points can't be in this top part of the battery, shown striped.");
+  const put = (id, v) => { $(id).value = v ?? ''; }, was = spPts;
+  put('spLoadW', d.full_load_w); put('spMargin', d.margin_pct); spPts = {};
+  const point = (id, key, wh) => { spPts[id] = { key, mode: was[id]?.key === key ? was[id].mode : 'time', wh: wh ?? null, fixed: wh ?? null }; $(id).maxLength = 9; spMode(id); spPut(id); };
+  d.groups.forEach((g, i) => { point(`spWh${i}`, g.name, g.wh); put(`spMin${i}`, g.shutdown_min); });
+  point('spReserve', '', d.reserve_wh); $('spReserve').setAttribute('aria-describedby', 'spReserve-h spReserveNote spReserve-e');
+  $('spAck').checked = false; spDraw();
+}
+// The battery from full to empty, with each point that has a usable number, and what each point comes to in the other units.
+function spDraw() {
+  const cap = POINTS.capacity_wh, left = wh => (1 - wh / cap) * 100, m = spInt('spMargin'), okM = m >= 1 && m <= 50, r = spPts.spReserve.wh, marks = [];
+  $('spSoc').textContent = `When the Pi has to use the charge a unit reports, it takes the safety margin off first${okM ? `: a point at 40\u00a0% is reached when the unit reports ${40 + m}\u00a0%` : ''}.`;
+  for (const id in spPts) {
+    const { wh, mode, why } = spPts[id], out = [];
+    if (wh !== null) {
+      out.push(mode === 'wh' ? `${spPct(wh)} of full` : mode === 'pct' ? `${spNum(wh)}\u00a0Wh` : `${spNum(wh)}\u00a0Wh · ${spPct(wh)}`);
+      if (spLoad()) {
+        out.push(`About ${spDur(spMin(wh))} to empty`);
+        if (id !== 'spReserve' && r !== null && wh > r) out.push(`${spDur(spMin(wh - r))} above reserve`);
+      } else out.push('Enter the full load to see its runtime.');
+    } else if (why === 'load') out.push('Enter the full load to convert this.');
+    $(`${id}-h`).innerHTML = out.map(t => `<span>${t}</span>`).join(' ');
+  }
+  POINTS.groups.forEach((g, i) => { const { wh } = spPts[`spWh${i}`]; if (wh !== null && wh <= cap) marks.push([left(wh), i + 1]); });
+  let last = -99; const gap = 26 / ($('spScale').clientWidth || 300) * 100;   // hide a number that would cover the one before it
+  $('spScale').innerHTML = (okM ? `<i class="sp-top" style="width:${m}%"></i>` : '') + (r !== null && r <= cap ? `<i class="sp-low" style="width:${r / cap * 100}%"></i>` : '') +
+    marks.sort((a, b) => a[0] - b[0]).map(([x, n]) => { const show = x - last >= gap; if (show) last = x; return `<i class="sp-tick" style="left:${x}%">${show ? `<b class="sp-no">${n}</b>` : ''}</i>`; }).join('');
+}
+addEventListener('resize', () => { if (POINTS?.groups) spDraw(); });
+const spFail = (id, text) => { if ($(`${id}-e`).textContent) return; $(id).setAttribute('aria-invalid', 'true'); $(`${id}-e`).textContent = text; };
+const spUnfail = id => { $(id).removeAttribute('aria-invalid'); $(`${id}-e`).textContent = ''; };
+const spClear = () => $('spForm').querySelectorAll('[aria-invalid]').forEach(e => spUnfail(e.id));
+function spCollect() {
+  spClear();
+  const need = (id, lo, hi, text) => { const n = spInt(id); if (n === null || n < lo || n > hi) { spFail(id, text); return null; } return n; };
+  const margin = need('spMargin', 1, 50, 'Enter a whole number from 1 to 50.'), load = need('spLoadW', 1, 3600, 'Enter a whole number from 1 to 3600.');
+  const WANT = { time: 'Enter the minutes remaining, more than 0.', pct: 'Enter a battery percentage, more than 0.', wh: 'Enter a whole number, 1 or more.' };
+  const point = id => {                  // the Wh, or null with the reason marked; a time that only lacks a load is marked at the load
+    const p = spPts[id];
+    if (p.wh === null && p.why !== 'load') spFail(id, p.why === 'small' ? 'This is less than 1\u00a0Wh. Enter more.' : WANT[p.mode]);
+    return p.wh;
+  };
+  // A limit in Wh, plus roughly what that is in the unit being used
+  const lim = (id, wh) => { const m = spPts[id].mode; return `${spNum(wh)}\u00a0Wh${m === 'pct' ? ` (about ${spPct(wh)})` : m === 'time' && spLoad() ? ` (about ${spRound(spMin(wh))}\u00a0min)` : ''}`; };
+  const cap = POINTS.capacity_wh, top = cap * (100 - margin) / 100, over = wh => margin !== null && wh * 100 >= cap * (100 - margin);
+  let reserve = point('spReserve'), above = null;
+  if (reserve !== null && over(reserve)) { spFail('spReserve', `Enter less than ${lim('spReserve', top)}. That is a full battery minus the safety margin.`); reserve = null; }
+  const groups = POINTS.groups.map((g, i) => {
+    const id = `spWh${i}`, wh = point(id);
+    if (wh !== null) {
+      if (over(wh)) spFail(id, `Enter less than ${lim(id, top)}. That is a full battery minus the safety margin.`);
+      if (above && wh >= above.wh) spFail(id, `Enter less than ${lim(id, above.wh)}, the point for ${above.label}.`);
+      if (reserve !== null && wh <= reserve) spFail(id, `Enter more than ${lim(id, reserve)}, the reserve.`);
+      above = { wh, label: g.label };
+    }
+    return { name: g.name, wh, shutdown_min: need(`spMin${i}`, 1, 120, 'Enter a whole number from 1 to 120.') };
+  });
+  if (!$('spAck').checked) spFail('spAck', 'Tick this box to save.');
+  return $('spForm').querySelector('[aria-invalid]') ? null : { groups, reserve_wh: reserve, full_load_w: load, margin_pct: margin, ack: true };
+}
+const spSay = (text, ok) => { $('spMsg').className = ok ? 'sp-ok' : 'sp-bad'; $('spMsg').textContent = text; };
+$('spForm').oninput = e => {
+  const i = e.target; if (!i.id) return;
+  spUnfail(i.id); $('spMsg').textContent = '';
+  if (i.id === 'spLoadW') spLoadChanged(); else if (spPts[i.id]) spType(i.id);
+  if (i.id !== 'spAck') spDraw();
+};
+$('spForm').onclick = e => {
+  const b = e.target.closest('[data-mode]'); if (!b) return;
+  $('spMsg').textContent = ''; spSwitch(b.parentElement.id.replace(/-mode$/, ''), b.dataset.mode);
+};
+$('spForm').onsubmit = async e => {
+  e.preventDefault(); if ($('spFields').disabled) return;
+  const body = spCollect();
+  if (!body) { spSay('Not saved. Check the marked fields.', false); return $('spForm').querySelector('[aria-invalid]').focus(); }
+  spSay('Saving…', true); $('spFields').disabled = true;
+  try {
+    spFill(await spCall(body));
+    spSay('Saved. The Pi starts using these points by itself when grid power is on and nothing is in progress. After an outage, that can wait until recovery finishes.', true);
+    loadAudit();
+  } catch (x) { spSay(x.answered ? `Not saved. ${x.message}` : "No clear answer, so these points may or may not be saved. Reload the page to check.", false); }
+  finally { $('spFields').disabled = false; $('spSave').focus(); }
+};
+
+// ---- E-paper Display: one optional panel on this Pi. Never shown on a central dashboard.
+const EP_STATES = {                      // box style, title, text
+  off: ['', 'Disabled', "This Pi isn't using a display."],
+  starting: ['', 'Initializing', 'Waiting for the display to respond to its first refresh. This page checks again by itself.'],
+  restart: ['warn', 'The Pi may need a reboot', "SPI is prepared, but the display hasn't started. Reboot the Pi yourself at a time that suits you. Monitoring and the NUT server stop until it's back."],
+  active: ['good', 'Working', "The display responded to its last refresh. The Pi can't see the picture itself, so check once that it looks right."],
+  not_detected: ['warn', 'Display not detected', "The display didn't respond. If this Pi has no display, turn it off below. If it has one, shut down the Pi and disconnect its power before you touch the hardware. Then check that the HAT+ is fully seated on the pins and that the panel cable is secure. Monitoring and the NUT server stop while the Pi is off."],
+  error: ['bad', 'Display error', 'The display service reported a problem. Before you touch the hardware, shut down the Pi and disconnect its power. Monitoring and the NUT server stop while it is off. Then check that this is the right model, that the HAT+ is fully seated on the pins and that the panel cable is secure.'],
+  unavailable: ['warn', 'Not available on this Pi', "The display software isn't installed, which is normal on an older installation. These settings can't be changed here."],
+};
+let EP = null, epAsk = 0, epTimer = 0;   // EP: the saved settings. epAsk: only the newest request may change the page
+const epRotate = () => Number(document.querySelector('[name=epRotate]:checked').value);
+const epDirty = () => $('epOn').checked !== EP.enabled || (EP.enabled && epRotate() !== EP.rotate);
+const epSay = (text, ok) => { $('epMsg').className = ok ? 'sp-ok' : 'sp-bad'; $('epMsg').textContent = text; };
+async function epCall(body) {            // throws with .status when the server itself said no
+  const r = body ? await post('/api/setup/display', body) : await fetch('/api/setup/display');
+  if (r.status === 401) { location.href = '/login'; throw Error('Sign in again.'); }
+  const d = await r.json().catch(() => null);
+  if (!r.ok) throw Object.assign(Error(typeof d?.error === 'string' && d.error || `The request failed (${r.status}).`), { status: r.status });
+  if (typeof d?.enabled !== 'boolean' || ![0, 180].includes(d.rotate) || !Object.hasOwn(EP_STATES, d.state)) throw Error("The answer couldn't be read.");
+  return d;
+}
+function epFill(d, keep) {               // keep: leave edits that aren't saved yet
+  EP = d;
+  if (!keep) { $('epOn').checked = d.enabled; document.querySelector(`[name=epRotate][value="${d.rotate}"]`).checked = true; }
+  epDraw();
+}
+function epDraw() {
+  const [style, title, text] = EP_STATES[EP.state], on = $('epOn').checked;
+  const put = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; };   // unchanged text isn't read out again
+  $('epBox').className = `uc-box uc-wait ${style}`; put('epTitle', title); put('epText', text);
+  $('epCheck').hidden = EP.state === 'off' || EP.state === 'unavailable';
+  $('epFields').disabled = EP.state === 'unavailable'; $('epTurn').hidden = !on;
+  const note = EP.state === 'unavailable' || on === EP.enabled ? null : on
+    ? ["This changes the Pi's hardware settings", "Saving prepares SPI. The display uses SPI0 CE0 and GPIO 17, 18, 24 and 25, so nothing else can use those pins. The Pi may need a reboot before the display works, and it won't reboot by itself. If you turn the display off later, SPI stays on because other hardware may share it."]
+    : ['SPI stays on', "Turning the display off doesn't disable SPI, because other hardware may share it. The panel may keep showing its last picture."];
+  $('epNote').hidden = !note; $('epNote').classList.toggle('warn', on); put('epNoteTitle', note?.[0] || ''); put('epNoteText', note?.[1] || '');
+}
+function epLater() { clearTimeout(epTimer); const wait = { starting: 5000, not_detected: 15000 }[EP?.state]; if (wait) epTimer = setTimeout(loadDisplay, wait); }
+async function loadDisplay() {
+  const ask = ++epAsk, l = $('epLoad'); clearTimeout(epTimer);
+  try {
+    const d = await epCall(); if (ask !== epAsk) return;
+    epFill(d, EP && epDirty()); l.hidden = true; $('epaper').style.display = ''; $('epBox').hidden = $('epForm').hidden = false;
+  } catch (x) {
+    if (ask !== epAsk) return;
+    if (!EP && (x.status === 403 || x.status === 404)) return;   // this server has no display settings
+    l.hidden = false; l.className = 'sp-bad'; l.style.marginBottom = EP ? '12px' : ''; $('epaper').style.display = '';
+    l.textContent = `${x.status ? x.message : EP ? "The display status didn't refresh. What you see below may be out of date." : "The display settings didn't load."} `;
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Try again'; b.onclick = loadDisplay; l.append(b);
+  }
+  epLater();
+}
+$('epCheck').onclick = async () => { $('epCheck').textContent = 'Checking…'; await loadDisplay(); $('epCheck').textContent = 'Check again'; };
+$('epForm').onchange = () => { $('epMsg').textContent = ''; epDraw(); };
+$('epForm').onsubmit = async e => {
+  e.preventDefault(); if ($('epFields').disabled) return;
+  const ask = ++epAsk, body = { enabled: $('epOn').checked, rotate: epRotate() };
+  clearTimeout(epTimer); epSay('Saving…', true); $('epFields').disabled = $('epCheck').disabled = true;
+  try { const d = await epCall(body); if (ask === epAsk) { epFill(d); $('epLoad').hidden = true; epSay('Saved.', true); loadAudit(); } }
+  catch (x) { epSay(x.status ? `Not saved. ${x.message}` : 'No clear answer, so these settings may or may not be saved. Reload the page to check.', false); }
+  finally { $('epFields').disabled = EP.state === 'unavailable'; $('epCheck').disabled = false; epLater(); $('epSave').focus(); }
+};
+
+// ---- Unit Configuration: names, short codes and NUT IDs. A standalone Pi can change them; a central dashboard only shows them.
+// A unit's id never changes and never shows here: routes and history depend on it.
+let UC = null, ucSent = null, ucTimer = 0;
+// Load, preview, apply and reload take turns. Starting one drops any status check still on its way, so an older
+// answer (or its error) can't touch what the newer one shows. ucOp and ucChecking hold the request that may still write.
+let ucOp = null, ucChecking = null, ucNamed = 0;
+const ucLock = on => ['ucFields', 'ucApply', 'ucBack', 'ucAck', 'ucPlanReload', 'ucRefresh'].forEach(id => { $(id).disabled = on; });
+function ucBegin() {
+  clearTimeout(ucTimer); ucChecking = ucMapping = null; $('ucRefresh').textContent = 'Refresh status'; ucLock(true);
+  return ucOp = {};
+}
+function ucEnd(op) {                     // false when a newer request took over; that one unlocks the page
+  if (ucOp !== op) return false;
+  ucOp = null; ucLock(false); if (UC) ucPend(); return true;
+}
+const UC_CODE = /^[A-Za-z0-9_]{1,16}$/, UC_NAME = /^[\p{L}\p{N}_ .()+\/-]{1,64}$/u;
+const ucTag = c => c ? `<span class="utag" title="Code">${esc(c)}</span>` : '';
+const ucField = (id, label, value, hint, max) => `<div class="uc-f"><label for="${id}">${label}</label><input id="${id}" value="${esc(value)}" maxlength="${max}" autocomplete="off" spellcheck="false"${max === 16 ? ' autocapitalize="off"' : ''} aria-describedby="${id}-h ${id}-e"><div class="sp-hint" id="${id}-h">${hint}</div><div class="sp-err" id="${id}-e"></div></div>`;
+const ucIds = (u, none) => `<div class="uc-nut"><span>NUT IDs</span><div class="uc-list">${(u.nut_ids || []).map(id => `<span class="uc-id"><code>${esc(id)}</code><button type="button" data-copy="${esc(id)}" aria-label="Copy ${esc(id)}">Copy</button></span>`).join('') || `<span class="muted">${none}</span>`}</div></div>` +
+  (u.legacy_nut_ids?.length ? `<div class="uc-nut"><span>Previous NUT IDs, still working</span><div class="uc-list uc-old">${u.legacy_nut_ids.map(id => `<code>${esc(id)}</code>`).join('')}</div></div>` : '');
+const ucFacts = u => [u.model || 'Model not reported', u.capacity_wh > 0 ? `${Number(u.capacity_wh).toLocaleString('en-US')}\u00a0Wh usable` : 'Capacity not reported'].map(esc).join(' · ');
+async function ucCall(body) {            // throws with .answered when the server itself said no
+  const r = body ? await post('/api/setup/identity', body) : await fetch('/api/setup/identity', { cache: 'no-store', signal: AbortSignal.timeout(15000) });   // a lost answer must not stop the status checks
+  if (r.status === 401) { location.href = '/login'; throw Error('Sign in again.'); }
+  const d = await r.json().catch(() => null);
+  if (!r.ok || !(ME.unit_config === true ? d?.location && Array.isArray(d.units) : Array.isArray(d?.sites))) throw Object.assign(Error(typeof d?.error === 'string' && d.error || `The request failed (${r.status}).`), { answered: !r.ok });
+  return d;
+}
+async function loadUnitConfig() {
+  const l = $('ucLoad'), op = ucBegin(), before = ucTyped(); l.hidden = false; l.className = ''; l.textContent = 'Loading unit configuration…';
+  try {
+    const d = await ucCall(); if (ucOp !== op) return;
+    if (ME.unit_config === true) { ucFill(d, before); $('ucForm').hidden = !$('ucPlan').hidden; } else ucShowSites(d.sites);
+    l.hidden = true;
+  } catch (x) {
+    if (ucOp !== op) return;
+    l.className = 'sp-bad'; l.textContent = (x.answered ? x.message : "The unit configuration didn't load.") + ' ';
+    const b = document.createElement('button'); b.type = 'button'; b.id = 'ucRetry'; b.textContent = 'Try again'; b.onclick = loadUnitConfig; l.append(b);
+  } finally { ucEnd(op); }
+}
+function ucShowSites(sites) {            // central dashboard: look and copy, never change
+  $('ucState').textContent = 'read only';
+  $('ucSites').hidden = false;
+  $('ucSites').innerHTML = `<p class="uc-lead">Names, codes and NUT IDs of every site you manage. They can't be changed from this dashboard.</p>` + (sites.map(s => `<div class="uc-site"><div class="uc-head"><h4>${esc(s.location?.name)}</h4>${ucTag(s.location?.code)}</div>` +
+    ((s.units || []).map(u => `<div class="uc-part" data-unit="${esc(u.id)}"><div class="uc-head"><h4>${esc(u.name)}</h4>${ucTag(u.short_code || u.id)}<span class="muted">${ucFacts(u)}</span>${u.reachable === false ? '<span class="uc-gone">Not reachable, last known details</span>' : ''}</div>${ucIds(u, 'None reported')}</div>`).join('') || '<div class="muted">No units reported yet.</div>') + '</div>').join('') || '<div class="muted">No sites to show.</div>');
+}
+const ucInputs = () => [...$('ucForm').querySelectorAll('input[id]')];
+const ucTyped = () => Object.fromEntries(ucInputs().map(i => [i.id, i.value]));
+function ucFill(d, before = null) {      // before: the boxes when the request started. Anything typed since then stays
+  const later = before ? ucInputs().filter(i => i.id in before && i.value !== before[i.id]).map(i => [i.id, i.value]) : [];
+  UC = d; ucSent = null; ucNamed++; ucLabels();
+  $('ucLocation').innerHTML = ucField('ucLocName', 'Location name', d.location.name, '', 64) + ucField('ucLocCode', 'Location code', d.location.code, "Not part of the NUT IDs. 1&nbsp;to&nbsp;16 letters, numbers or underscores.", 16);
+  $('ucUnits').innerHTML = d.units.map((u, i) => `<div class="uc-part" role="group" aria-labelledby="ucTitle${i}" data-unit="${esc(u.id)}"><div class="uc-head"><h4 id="ucTitle${i}">${esc(u.name)}</h4>${ucTag(u.short_code || u.id)}<span class="muted">${ucFacts(u)}</span></div>
+    <div class="uc-grid">${ucField(`ucName${i}`, 'Unit name', u.name, '', 64)}${ucField(`ucCode${i}`, 'Short code', u.short_code || u.id, "NUT IDs start with this. 1&nbsp;to&nbsp;16 letters, numbers or underscores.", 16)}</div>${ucIds(u, 'None. The NUT server is off.')}${u.ble_mapping === undefined ? '' : `<div class="uc-map" data-map-row="${esc(u.id)}"><div role="status"></div><button type="button" data-map="${esc(u.id)}"></button></div>`}</div>`).join('');
+  ucMapDraw();
+  for (const [id, v] of later) if ($(id)) $(id).value = v;
+  ucPend(); ucEdited();
+}
+function ucLabels() {                    // the saved location name in the tables below, without redrawing their boxes
+  const id = 'local', at = SITES.findIndex(s => s.id === id), name = UC.location.name; if (at < 0) return;
+  SITES[at].name = name;
+  const head = $('access').querySelectorAll('th')[at + 1]; if (head) head.textContent = name;
+  const row = $('siteAlerts').querySelector(`tr[data-site="${id}"]`); if (!row) return;
+  row.querySelector('td b').textContent = name; row.querySelectorAll('[data-mute]').forEach(b => { b.dataset.name = name; });
+}
+function ucPend() {                      // saved, but the monitor still runs with the earlier names
+  $('ucPending').hidden = !UC.pending; $('ucState').textContent = UC.pending ? 'not in use yet' : '';
+  clearTimeout(ucTimer); if (UC.pending && !ucOp) ucTimer = setTimeout(() => ucCheck(true), 10000);
+}
+const ucNow = () => ({ location: { name: $('ucLocName').value.trim(), code: $('ucLocCode').value.trim() },
+  units: UC.units.map((u, i) => ({ id: u.id, name: $(`ucName${i}`).value.trim(), short_code: $(`ucCode${i}`).value.trim() })) });
+const ucSaved = () => ({ location: { name: UC.location.name, code: UC.location.code }, units: UC.units.map(u => ({ id: u.id, name: u.name, short_code: u.short_code || u.id })) });
+const ucDirty = () => JSON.stringify(ucNow()) !== JSON.stringify(ucSaved());
+const ucEdited = () => { $('ucUndo').hidden = !ucDirty(); };
+function ucSay(text, ok, reload = false, plan = false) {
+  const m = $(plan ? 'ucPlanMsg' : 'ucMsg'); m.className = ok ? 'sp-ok' : 'sp-bad'; m.textContent = text;
+  $(plan ? 'ucPlanReload' : 'ucReload').hidden = !reload;
+}
+async function ucCheck(quiet) {          // has the monitor picked the saved names up yet? Edits on screen are never overwritten
+  if (ucOp || ucChecking || !UC) return;
+  const me = ucChecking = {}, b = $('ucRefresh'), had = document.activeElement === b;
+  clearTimeout(ucTimer); b.disabled = true; b.textContent = 'Checking…';
+  try {
+    const d = await ucCall(); if (ucChecking !== me) return;
+    ucMapTake(d);
+    const was = UC.pending, editing = ucDirty() || !$('ucPlan').hidden;
+    if (d.revision !== UC.revision && editing) { UC.pending = d.pending; ucBack(); ucSay('The saved settings changed since you started editing.', false, true); }
+    else {
+      if (editing) UC.pending = d.pending; else ucFill(d);
+      if (was && !d.pending) ucSay('The monitor refreshed. The new names and codes are in use.', true);
+      else if (!quiet) ucSay('The monitor hasn\u2019t refreshed yet.', true);
+    }
+  } catch (x) { if (ucChecking === me && !quiet) ucSay(x.answered ? x.message : "The status didn't load. The monitor may be refreshing. Try again shortly.", false); }
+  finally {
+    if (ucChecking === me) { ucChecking = null; b.disabled = false; b.textContent = 'Refresh status'; ucPend(); if (had && !$('ucPending').hidden) b.focus(); }
+  }
+}
+// ---- Bluetooth field map: which numbers this unit's readings are looked up by. Refreshing it leaves the boxes above alone.
+let ucMapping = null, ucMapTimer = 0;
+const UC_MAP = {                         // [status, what it means, button]
+  default: ['Generic defaults', "Readings use general Pecron field numbers, which may not match this product. If a reading looks wrong, get the product's own map.", 'Get product map…'],
+  pending: ['Product map saved', 'It applies on the next reading.', 'Refresh map…'],
+  active: ['Product map in use', 'Readings use the field numbers Pecron lists for this product.', 'Refresh map…'],
+  conflict: ['⚠ Conflict', "The map and this unit's readings don't agree. Refresh the map to get the current one from Pecron.", 'Refresh map…'],
+  unavailable: ['Not available', "The map in use isn't known right now.", 'Get product map…'],
+};
+const ucMapOf = u => UC_MAP[Object.hasOwn(UC_MAP, u.ble_mapping) ? u.ble_mapping : 'unavailable'];
+function ucMapDraw() {                   // only these rows change; never the boxes
+  for (const u of UC.units) {
+    const row = [...$('ucUnits').querySelectorAll('[data-map-row]')].find(x => x.dataset.mapRow === u.id); if (!row) continue;
+    const [status, text, action] = ucMapOf(u), html = `<span class="k">Bluetooth field map</span><b>${status}</b><p>${text}</p>`;
+    row.classList.toggle('clash', u.ble_mapping === 'conflict');
+    if (row._html !== html) row.firstElementChild.innerHTML = row._html = html;
+    const b = row.querySelector('button'); b.textContent = action; b.setAttribute('aria-label', `${action.replace('…', '')} for ${u.name}`);
+  }
+  clearTimeout(ucMapTimer); if (UC.units.some(u => u.ble_mapping === 'pending')) ucMapTimer = setTimeout(ucMapCheck, 10000);
+}
+function ucMapTake(d) {
+  const rest = x => JSON.stringify([x.location, x.pending, x.units.map(({ ble_mapping, ...u }) => u)]);
+  if (rest(d) === rest(UC)) UC.revision = d.revision;   // only the map changed: edits on screen are still based on what's saved
+  for (const u of UC.units) { const now = d.units.find(x => x.id === u.id); if (now) u.ble_mapping = now.ble_mapping; }
+  ucMapDraw();
+}
+async function ucMapCheck() {
+  clearTimeout(ucMapTimer);
+  if (ucOp || ucChecking) { ucMapTimer = setTimeout(ucMapCheck, 2000); return; }
+  const me = ucMapping = {};
+  try { const d = await ucCall(); if (ucMapping === me && !ucChecking) return ucMapTake(d); } catch (x) { }
+  ucMapDraw();                           // no answer, or a newer request took over: look again later
+}
+function ucMapOpen(id) {                 // the sign-in is outside the form: it is never one of its boxes or edits
+  const u = UC?.units.find(x => x.id === id); if (!u || ucOp) return;
+  const d = document.createElement('dialog'); d.className = 'map'; d.setAttribute('aria-labelledby', 'umTitle');
+  d.innerHTML = `<form novalidate autocomplete="off"><h4 id="umTitle">${ucMapOf(u)[2].replace('…', '')} for ${esc(u.name)}</h4>
+    <p>Signs in to Pecron once to get this product's field map. Your password isn't saved. Names, codes and the rest of the setup stay as they are.</p>
+    <label for="umEmail">Pecron account email</label><input id="umEmail" type="email" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <label for="umPw">Pecron account password</label><input id="umPw" type="password" autocomplete="off">
+    <label for="umRegion">Account region</label><select id="umRegion"><option value="na">North America</option><option value="eu">Europe</option><option value="cn">China</option></select>
+    <div class="err" role="alert"></div>
+    <div class="btns"><button type="button" id="umCancel">Cancel</button><button class="primary" id="umGo">Get map</button></div></form>`;
+  $('unitConfig').append(d);
+  const q = s => d.querySelector(s), email = q('#umEmail'), pw = q('#umPw'), region = q('#umRegion'), out = q('.err'); let busy = false;
+  const lock = on => { busy = on; for (const e of [email, pw, region, q('#umGo'), q('#umCancel')]) e.disabled = on; q('#umGo').textContent = on ? 'Getting map…' : 'Get map'; };
+  const done = () => { if (!d.isConnected) return; pw.value = ''; if (d.open) d.close(); d.remove(); [...$('ucUnits').querySelectorAll('[data-map]')].find(b => b.dataset.map === id)?.focus(); };
+  q('#umCancel').onclick = d.onclose = done;
+  d.oncancel = e => { if (busy) e.preventDefault(); };
+  q('form').onsubmit = async e => {
+    e.preventDefault(); if (busy) return;
+    const who = email.value.trim();
+    if (!/^[^\s@]+@[^\s@]+$/.test(who)) { out.textContent = 'Enter the email for your Pecron account.'; return email.focus(); }
+    if (!pw.value) { out.textContent = 'Enter your Pecron password.'; return pw.focus(); }
+    const sent = post('/api/setup/ble-map', { id, email: who, password: pw.value, region: region.value });
+    pw.value = ''; out.textContent = ''; lock(true);
+    let r = null, a = null, timer;
+    try {
+      r = await Promise.race([sent, new Promise((_, no) => { timer = setTimeout(() => no(Error()), 90000); })]);
+      a = await r.json().catch(() => null);
+    } catch (x) { } finally { clearTimeout(timer); lock(false); }
+    if (r?.status === 401) return location.href = '/login';
+    if (r?.ok && a?.ok === true) {
+      const now = UC.units.find(x => x.id === id); if (now) now.ble_mapping = 'pending';
+      ucMapDraw(); done(); loadAudit(); return ucMapCheck();
+    }
+    const why = r && !r.ok ? (typeof a?.error === 'string' && a.error || `The request failed (${r.status}).`) + ' Enter your password again to retry.'
+      : 'No clear answer, so the map may or may not be saved. Close this to see its status, or enter your password to try again.';
+    if (!(r && !r.ok)) ucMapCheck();
+    if (!d.open) return ucSay(why, false);
+    out.textContent = why; pw.focus();
+  };
+  d.showModal(); email.focus();
+}
+$('ucUnits').addEventListener('click', e => { const b = e.target.closest('[data-map]'); if (b) ucMapOpen(b.dataset.map); });
+function ucCollect() {                   // the edited fields, or null with each problem marked
+  $('ucForm').querySelectorAll('[aria-invalid]').forEach(e => spUnfail(e.id));
+  const now = ucNow(), seen = new Map();
+  const name = (id, v) => { if (!v) spFail(id, 'Enter a name.'); else if (!UC_NAME.test(v)) spFail(id, 'Use up to 64 letters, numbers, spaces and these symbols: . ( ) + / - _'); };
+  const code = (id, v) => { if (!UC_CODE.test(v)) spFail(id, 'Use 1 to 16 letters (A–Z), numbers or underscores.'); else if (v.toUpperCase() === 'ALL') spFail(id, 'ALL is reserved. Use another code.'); };
+  name('ucLocName', now.location.name); code('ucLocCode', now.location.code);
+  now.units.forEach((u, i) => {
+    const id = `ucCode${i}`, k = u.short_code.toUpperCase();
+    name(`ucName${i}`, u.name); code(id, u.short_code);
+    if (k && seen.has(k)) spFail(id, `${seen.get(k)} already uses this code.`); else seen.set(k, u.name || `Unit ${i + 1}`);
+  });
+  return $('ucForm').querySelector('[aria-invalid]') ? null : now;
+}
+const ucGroup = id => id.slice(id.lastIndexOf('-') + 1);   // codes and group IDs have no hyphen
+function ucReviewShow(d) {               // d: what the server would save
+  const cell = (label, html, cls = '') => `<td data-l="${label}"${cls && ` class="${cls}"`}>${html}</td>`;
+  const table = (heads, rows) => `<table class="uc-cmp"><tr>${heads.map(h => `<th scope="col">${h}</th>`).join('')}</tr>${rows.map(r => `<tr>${r}</tr>`).join('')}</table>`;
+  const names = [], ids = []; let moved = 0;
+  const diff = (what, a, b) => { if (a !== b) names.push(cell('Setting', what) + cell('Current', esc(a)) + cell('New', `<b>${esc(b)}</b>`)); };
+  diff('Location name', UC.location.name, d.location.name); diff('Location code', UC.location.code, d.location.code);
+  for (const u of d.units) {
+    const old = UC.units.find(x => x.id === u.id) || {};
+    diff(`Name of ${esc(old.name)}`, old.name, u.name); diff(`Short code of ${esc(old.name)}`, old.short_code || old.id, u.short_code || u.id);
+    for (const was of old.nut_ids || []) {
+      const now = (u.nut_ids || []).find(x => ucGroup(x) === ucGroup(was)), same = now === was;
+      if (!same) moved++;
+      ids.push(cell('Unit', esc(u.name)) + cell('Current ID', `<code>${esc(was)}</code>`) + cell('New ID', same ? 'No change' : `<code>${esc(now || '–')}</code>`, same ? 'same' : 'new') +
+        cell('After saving', same ? 'Stays in use' : (u.legacy_nut_ids || []).includes(was) ? 'Keeps working as an alias' : '<b>Stops working</b>', 'after'));
+    }
+  }
+  const older = d.units.flatMap(u => (u.legacy_nut_ids || []).filter(x => !(UC.units.find(o => o.id === u.id)?.nut_ids || []).includes(x)));
+  $('ucWarn').innerHTML = moved ? `<div class="uc-box warn"><b>⚠ NUT clients won't switch by themselves</b><p>Clients keep connecting with the ID in their own settings. The current IDs keep working as aliases, so you can move clients one at a time: change the ID in each client's settings, then restart its NUT client.</p><p>Current IDs stay reserved for their unit. Another unit can't use them.</p></div>`
+    : `<div class="uc-box"><b>No NUT IDs change</b><p>Your NUT clients need no changes.</p></div>`;
+  $('ucDiff').innerHTML = `<h4>Names and codes</h4>${table(['Setting', 'Current', 'New'], names)}` + (ids.length ? `<h4>NUT IDs</h4>${table(['Unit', 'Current ID', 'New ID', 'Current ID after saving'], ids)}` : '') +
+    (older.length ? `<div class="uc-nut" style="margin:0 0 16px"><span>From earlier changes, still working</span><div class="uc-list uc-old">${older.map(x => `<code>${esc(x)}</code>`).join('')}</div></div>` : '') +
+    `<p class="uc-lead">History, outages and shutdown points stay with each unit. The new names and codes are used once the monitor refreshes.</p>`;
+  $('ucAckText').textContent = moved ? 'I understand that each NUT client keeps using its current ID until I change it in that client.' : 'I checked these changes.';
+  $('ucAck').checked = false; spUnfail('ucAck'); ucSay('', true, false, true);
+  $('ucForm').hidden = true; $('ucPlan').hidden = false; $('ucPlan').focus(); $('unitConfig').scrollIntoView({ block: 'start' });
+}
+function ucBack() { ucSent = null; $('ucPlan').hidden = true; $('ucForm').hidden = false; }
+async function ucReload() {              // drop the edits and start from what is saved now
+  if (ucOp) return;
+  const op = ucBegin(), before = ucTyped(); ucBack(); ucSay('Loading…', true);
+  try { const d = await ucCall(); if (ucOp !== op) return; ucFill(d, before); ucSay('Loaded the saved settings.', true); }
+  catch (x) { if (ucOp === op) ucSay(x.answered ? x.message : "The saved settings didn't load.", false, true); }
+  finally { ucEnd(op); }
+}
+$('ucForm').oninput = e => { if (e.target.id) spUnfail(e.target.id); ucSay('', true); ucEdited(); };
+$('ucForm').onsubmit = async e => {
+  e.preventDefault(); if (ucOp) return;
+  const now = ucCollect();
+  if (!now) { ucSay('Check the marked fields.', false); return $('ucForm').querySelector('[aria-invalid]').focus(); }
+  if (!ucDirty()) return ucSay('Nothing to review. No name or code was changed.', true);
+  const op = ucBegin(), sent = { revision: UC.revision, ...now }; let bad = true;
+  ucSay('Checking…', true);
+  try {
+    const d = await ucCall({ ...sent, action: 'preview' }); if (ucOp !== op) return;
+    if (JSON.stringify(ucNow()) !== JSON.stringify(now)) ucSay('The boxes changed during the check. Review the changes again.', false);
+    else { bad = false; ucSay('', true); ucSent = sent; ucReviewShow(d); }
+  } catch (x) { if (ucOp === op) ucSay(x.answered ? x.message : "The changes couldn't be checked. Nothing was saved. Try again.", false, !!x.answered); }
+  finally { if (ucEnd(op) && bad) $('ucReview').focus(); }
+};
+$('ucUndo').onclick = () => { ucFill(UC); ucSay('Edits undone.', true); $('ucReview').focus(); };
+$('ucReload').onclick = $('ucPlanReload').onclick = ucReload;
+$('ucRefresh').onclick = () => ucCheck(false);
+$('ucBack').onclick = () => { if (ucOp) return; ucBack(); $('ucReview').focus(); };
+$('ucAck').onchange = () => { spUnfail('ucAck'); ucSay('', true, false, true); };
+$('ucApply').onclick = async () => {     // exactly what was previewed, plus the acknowledgement
+  if (ucOp || !ucSent) return;
+  if (!$('ucAck').checked) { spFail('ucAck', 'Tick this box to save.'); return $('ucAck').focus(); }
+  const body = { ...ucSent, action: 'apply', acknowledge: true }, op = ucBegin(), before = ucTyped(); let done = false;
+  ucSay('Saving…', true, false, true);
+  try {
+    const d = await ucCall(body); if (ucOp !== op) return;
+    done = true; ucBack(); ucFill(d, before); ucSay(d.pending ? 'Saved.' : 'Saved and in use.', true); loadAudit();
+  } catch (x) { if (ucOp === op) ucSay(x.answered ? `Not saved. ${x.message}` : "No clear answer, so these changes may or may not be saved. Load the saved settings to check.", false, true, true); }
+  finally { if (ucEnd(op)) $(done ? 'ucReview' : 'ucApply').focus(); }
+};
+$('unitConfig').addEventListener('click', async e => {
+  const b = e.target.closest('[data-copy]'); if (!b) return;
+  let ok = true;
+  try { await navigator.clipboard.writeText(b.dataset.copy); }
+  catch (x) {                            // no clipboard access (plain http): the older way
+    const t = document.createElement('textarea'); t.value = b.dataset.copy; t.style.cssText = 'position:fixed;opacity:0'; document.body.append(t); t.select();
+    ok = document.execCommand('copy'); t.remove(); b.focus();
+  }
+  b.textContent = ok ? 'Copied' : 'Not copied'; clearTimeout(b._t); b._t = setTimeout(() => { b.textContent = 'Copy'; }, 2000);
+});
+
+// ---- Notifications: per-site alert settings and the shared channels
+async function loadNotify() {
+  const named = ucNamed;
+  const r = await fetch('/api/notify'); if (!r.ok) return;
+  const d = await r.json();
+  const mute = s => s.mute ? `<span class="pill" style="background:#3a4a63" title="${esc(s.mute.by)}${s.mute.note ? ': ' + esc(s.mute.note) : ''}">Muted until ${hm(s.mute.until)}</span> <button data-unmute="${esc(s.id)}">End</button> <button data-mute="${esc(s.id)}" data-name="${esc(s.name)}">Extend…</button>`
+    : `<button data-mute="${esc(s.id)}" data-name="${esc(s.name)}">Mute For…</button>`;
+  $('siteAlerts').innerHTML = `<tr><th>Site</th><th>Alert After</th><th>Pushover Repeats</th><th>Email Reminder</th><th class="num">Email Recipients</th><th>Maintenance</th><th>Send Test</th></tr>` +
+    d.sites.map(s => `<tr data-site="${esc(s.id)}"><td><b>${esc(s.name)}</b></td>
+      <td><input class="n" data-k="after_s" value="${s.after_s}"> s</td><td><input class="n" data-k="po_min" value="${s.po_min}"> min</td>
+      <td><input class="n" data-k="email_min" value="${s.email_min}"> min</td><td class="num">${s.recipients}</td><td>${mute(s)}</td>
+      <td><a href="#" class="lk" data-test="pushover">Pushover</a> · <a href="#" class="lk" data-test="email">Email Me</a></td></tr>`).join('');
+  if (named !== ucNamed) ucLabels();
+  if (!d.channels) return;
+  const c = d.channels, p = c.pushover;
+  $('chan').innerHTML = `
+    <span class="k">Pushover this month</span><span>${p.quota && p.quota.remaining != null ? `${(p.quota.limit - p.quota.remaining).toLocaleString()} sent · ${p.quota.remaining.toLocaleString()} left` : '—'}</span>`;
+}
+$('siteAlerts').onchange = async e => {
+  const k = e.target.dataset.k; if (!k) return;
+  const site = e.target.closest('tr').dataset.site;
+  const r = await post(`/api/notify/${encodeURIComponent(site)}`, { [k]: e.target.value });
+  say('nmsg', r.ok ? 'Saved.' : await err(r), r.ok); loadNotify(); loadAudit();
+};
+$('siteAlerts').onclick = async e => {
+  const b = e.target.closest('[data-mute], [data-unmute], [data-test]'); if (!b) return;
+  e.preventDefault();
+  const site = b.closest('tr').dataset.site;
+  if (b.dataset.mute) return PNUT_ALERTS.muteDialog(site, b.dataset.name, () => { loadNotify(); loadAudit(); });
+  if (b.dataset.unmute) { await post(`/api/alerts/${encodeURIComponent(site)}/unmute`); PNUT_ALERTS.refresh(); return loadNotify(); }
+  say('nmsg', 'Sending…', true);
+  const r = await post(`/api/notify/${encodeURIComponent(site)}/test`, { what: b.dataset.test });
+  say('nmsg', r.ok ? (b.dataset.test === 'pushover' ? 'Test push sent to the delivery group.' : `Test email sent to ${ME.email}.`) : await err(r), r.ok);
+  loadNotify(); loadAudit(); NOTIFY?.reload();
+};
+async function loadAudit() {
+  const a = await (await fetch('/api/audit')).json();
+  $('audit').innerHTML = `<tr><th>Time</th><th>User</th><th>Site</th><th>Action</th><th>Detail</th><th>From</th></tr>` +
+    a.map(x => `<tr><td class="muted">${esc(x.ts.replace('T', ' '))}</td><td>${esc(x.username)}</td><td>${esc(x.site || '')}</td><td>${esc(x.action)}</td><td class="muted wrap">${esc(x.detail || '').replace(/(\d) (%|V|W|Wh|kWh|mV|A|Ah|Hz|°C|ms|s|min|h|d)(?![\w])/g, '$1\u00a0$2')}</td><td class="muted">${esc(x.ip || '')}${x.net ? `<br><small>${esc(x.net)}</small>` : ''}</td></tr>`).join('');
+}
+load();
+</script>
+</body>
+</html>

@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" type="image/png" href="/static/favicon.png">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pecron node</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header>
+  <div class="brand">Pecron NUT</div>
+  <div class="sites"><span class="site-pill active"><span class="dot" id="siteDot"></span><b id="siteName">…</b> <span id="siteLine"></span></span></div>
+  <button id="themeBtn">Theme: system</button>
+  <div class="user">Local read-only view</div>
+</header>
+<nav id="tabs"></nav>
+<main>
+  <section class="tab on" id="t-overview">
+    <div class="row"><div class="card statusbar">
+      <div><div class="state"><span class="badge" id="stateBadge"></span><span id="stateText"></span></div>
+        <div class="lastout" id="lastOut"></div><div class="lastout" id="pairNote"></div></div>
+      <div class="steps" id="steps"></div>
+    </div></div>
+    <div class="row tiles" id="tiles"></div>
+    <!-- Reading order for phones and tablets: outputs, packs and history, then the rest. app.css puts the outputs on top of the right column above 1100px. -->
+    <div class="row two ov-cols">
+      <div class="ov-out">
+        <div class="card"><h3><span>AC output</span> <small>controls are on the main dashboard</small></h3><div id="acCard"></div></div>
+        <div class="card"><h3><span>DC output</span> <small>read-only</small></h3><div id="dcCard"></div></div>
+      </div>
+      <div class="ov-main">
+      <div class="card pkm-host">
+        <h3><span class="rs-only">Packs and cells · RS485</span><span class="ble-only">Packs · Bluetooth</span> <small id="cellSummary"></small></h3>
+        <div class="tscroll"><table id="packTable" class="packtable"></table></div>
+        <div id="pkm"></div>
+        <div id="pkmNote"></div>
+        <div class="legend" style="margin-top:6px"><span id="scaleNote"></span><span class="rs-only">hover a gauge for amp-hours used and the lowest cell · cell detail on the Cells tab</span></div>
+      </div>
+    <div class="card hist" id="histCard">
+        <h3><span>History</span> <span class="histctl"><span class="ranges histscale" id="histScale" role="group" aria-label="Vertical scale for history charts"><button type="button" data-scale="auto" class="on" aria-pressed="true">Auto</button><button type="button" data-scale="full" aria-pressed="false">Full range</button></span><span class="ranges" id="ranges" role="group" aria-label="Time range for all history charts"></span></span></h3>
+        <div class="row three hist-three">
+          <div><div class="muted">Battery voltage (V)</div><div class="chart" id="chV" role="img" aria-label="Battery voltage history" aria-describedby="keepV"></div><div class="keepline" id="keepV"></div></div>
+          <div><div class="muted">Power (W)</div><div class="chart" id="chW" role="img" aria-label="Load and grid power history" aria-describedby="loadPeak"></div><div class="legend"><span><span class="sw" style="background:var(--series-1)"></span>Load</span><span><span class="sw" style="background:var(--series-2)"></span>Grid in</span></div><div class="hist-peak" id="loadPeak"></div></div>
+          <div><div class="muted">Temperatures (°C)</div><div class="chart" id="chC" role="img" aria-label="Temperature history"></div><div class="legend"><span class="rs-only"><span class="sw" style="background:var(--series-1)"></span>Hottest pack sensor</span><span><span class="sw" style="background:var(--series-2)"></span>Inverter</span></div></div>
+        </div>
+        <div class="legend hist-key"><span><span class="sw avg"></span>Average</span><span><span class="sw mm"></span>Minimum to maximum</span><span><span class="sw" style="background:var(--band)"></span>Grid outage</span><span id="histNote"></span></div>
+        <div class="covline"><span class="rs-only" id="hcText"></span><span><button type="button" class="linkbtn" data-go="cov">Coverage</button> · <button type="button" class="linkbtn" data-go="csv">Export CSV</button></span></div>
+        <div class="cov rs-only" id="hCov"></div>
+        <div class="legend covkey rs-only"><span><i class="k-m"></i>Measured</span><span><i class="k-c"></i>Carried forward</span><span><i class="k-x"></i>Missing</span></div>
+        <div id="estBox">
+          <div class="muted rs-only">Estimated charge (%) · RS485 current</div><div class="muted ble-only">Reported charge (%) · Bluetooth, not counted</div>
+          <div class="est-sum" id="estSum"></div>
+          <div class="chart" id="chEst" role="img" aria-label="Estimated charge history" aria-describedby="estSum"></div>
+          <div class="legend" style="margin-top:6px;flex-wrap:wrap">
+            <span><svg width="14" height="14" style="vertical-align:-2px"><circle cx="7" cy="7" r="6" fill="var(--series-2)"/></svg> Normal top-up started (float recharge)</span>
+            <span><svg width="14" height="14" style="vertical-align:-2px"><circle cx="7" cy="7" r="5" fill="none" stroke="var(--ink-2)" stroke-width="2.5"/></svg> Recharge after outage</span>
+          </div>
+        </div>
+      </div>
+      </div>
+      <div class="ov-side">
+        <div class="card"><h3><span>Links</span> <small id="nodeName"></small></h3><div class="kv" id="links"></div></div>
+        <div class="card" id="piUpsCard" hidden><h3><span>Pi UPS</span> <button type="button" class="linkbtn" id="piUpsOpen">Details</button></h3><div id="piUpsMini"></div></div>
+        <div class="card"><h3><span>Recent events</span> <span class="lvchips small" id="recentChips"></span></h3><table id="recentEvents"></table></div>
+        <div class="card epcard" id="epCard" title="Local Display: what the panel should show. Click for full size.">
+          <div class="eprow"><b class="eph">Local Display</b><span class="pill" id="epChip">–</span><small class="muted" id="epInfoMini"></small><small class="muted ephint"><span class="hov">hover to preview · </span>click for full size</small></div>
+          <div class="eppop"><img class="epaper" id="epMini" alt="What the local display should show" style="image-rendering:auto"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="tab" id="t-cells">
+    <div class="row packgrid" id="packCards"></div>
+    <div class="legend" style="margin:-4px 0 12px"><span id="cellAge"></span><span>All packs share one scale so they can be compared · red bar and ▲ = lowest cell</span></div>
+    <div class="row cellpair">
+      <div class="card cellhist"><h3><span>Cells over time <span class="unit">(V)</span></span> <span class="ranges" id="cellRanges" role="group" aria-label="Time range for all history charts"></span></h3>
+        <div class="cellctl">
+          <label>Pack <select id="cellPack"></select></label>
+          <label>Cell <select id="cellPick"><option value="">All cells</option></select></label>
+          <span class="ranges" id="cellScale" role="group" aria-label="Voltage scale"></span>
+        </div>
+        <div class="cellsum" id="cellSum"></div>
+        <div class="chart" id="chCells" role="img" aria-label="Cell voltage history" aria-describedby="cellSum cellsNote"></div>
+        <div class="legend" id="cellLegend"><span><span class="sw" style="background:var(--critical)"></span>Lowest cell, latest reading</span><span><span class="sw" style="background:var(--series-1)"></span>Highest cell, latest reading</span><span><span class="sw" style="background:var(--ink-2)"></span>Other cells</span></div>
+        <div class="ro" id="cellsNote"></div></div>
+      <div class="card hist"><h3><span>Resting cell spread per day <span class="unit">(mV)</span></span> <span class="histctl"><span class="ranges histscale" id="spreadScale" role="group" aria-label="Vertical scale for the spread chart"><button type="button" data-scale="auto" class="on" aria-pressed="true">Auto</button><button type="button" data-scale="full" aria-pressed="false">Full range</button></span></span></h3><div class="muted hist-cap">Highest minus lowest cell, at rest</div><div class="chart" id="chSpread" role="img" aria-label="Daily resting cell spread" aria-describedby="spreadNote"></div><div class="legend" id="spreadLegend" style="margin-top:6px"></div>
+        <div class="ro" style="margin-top:4px" id="spreadNote"></div></div>
+    </div>
+    <div class="card bh sagcard"><h3><span>Repeated cell sag</span> <button type="button" class="linkbtn" data-go="sag">Open cell sag</button></h3><div id="sagMini"></div></div>
+    <div class="card"><h3>Temperature sensors</h3><div class="tscroll"><table id="tempTable"></table></div></div>
+  </section>
+
+  <section class="tab" id="t-power">
+    <div class="row tiles" id="powerTiles"></div>
+    <div class="row two">
+      <div class="card"><h3><span>Energy per day <span class="unit">(kWh)</span></span> <small>from 1-minute averages</small></h3><div class="chart" id="chEnergy"></div>
+        <div class="legend" style="margin-top:6px"><span><span class="sw" style="background:var(--series-1)"></span>Grid in</span><span><span class="sw" style="background:var(--series-2)"></span>AC out</span></div></div>
+      <div class="card"><h3>AC detail · Bluetooth <small class="ble-only" id="acAge"></small></h3><div class="kv" id="acDetail"></div></div>
+    </div>
+    <div class="card"><h3><span>Outages</span> <small>manual flags are set on the main dashboard</small></h3><div class="tscroll"><table id="outageTable"></table></div></div>
+  </section>
+
+  <section class="tab bh" id="t-bhist">
+    <div class="sub-nav" id="bhNav" role="group" aria-label="Battery History views"></div>
+    <div class="view" id="bhView"></div>
+  </section>
+
+  <section class="tab" id="t-piups">
+    <div class="card" id="piUpsState"></div>
+    <div class="row tiles" id="piUpsTiles"></div>
+    <div class="card" id="piUpsCells" hidden></div>
+  </section>
+
+  <section class="tab" id="t-events">
+    <div class="card"><h3><span>Event log</span> <small>levels to show · remembered in this browser</small></h3><div class="lvchips" id="eventChips"></div><table id="eventTable"></table></div>
+  </section>
+
+  <section class="tab" id="t-diag">
+    <div class="row three">
+      <div class="card rs-only"><h3>RS485 bus</h3><div class="kv" id="busStats"></div></div>
+      <div class="card"><h3>Bluetooth</h3><div class="kv" id="bleStats"></div></div>
+      <div class="card"><h3>Pi node</h3><div class="kv" id="piStats"></div></div>
+    </div>
+    <div class="row two rs-only">
+      <div class="card"><h3><span>Raw RS485 frames</span> <small>latest reply per pack · CRC checked</small></h3><div class="mono" id="raw"></div></div>
+      <div class="card"><h3>Undecoded bytes</h3><div class="kv" id="unknowns"></div><p class="muted" style="font-size:12px">Current: byte 37 = direction (1 = charging), bytes 38-39 = size in 0.01&nbsp;A (confirmed). Byte 41 bit 0 = charging flag; bit 1 = a rare one-frame flag, meaning unknown. Bytes 42-49 have never changed.</p></div>
+    </div>
+    <div class="card"><h3><span>All Bluetooth fields</span> <small id="bleAge"></small></h3><div class="mono" id="bleFields"></div></div>
+  </section>
+
+  <section class="tab" id="t-display">
+    <div class="card">
+      <h3><span>Local Display preview: what the panel should show</span> <small id="epInfo"></small></h3>
+      <img class="epaper" id="epImg" alt="E-paper frame">
+      <p class="muted">This is the exact image the node builds for the 3.97" panel. If the panel looks different, frozen, or blank, the panel or its link has a problem: e-paper keeps its last image with no power.</p>
+      <div class="kv" id="epPanel" style="max-width:520px"></div>
+    </div>
+  </section>
+<div class="verline muted" id="verLine"></div>
+</main>
+<script src="/static/units.js"></script><script src="/static/app.js"></script>
+<script src="/static/battery-data.js"></script><script src="/static/battery.js"></script>
+</body>
+</html>

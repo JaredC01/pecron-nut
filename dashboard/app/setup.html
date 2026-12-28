@@ -1,0 +1,1554 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" type="image/png" href="/static/favicon.png">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>First-run setup · Pecron NUT</title>
+<link rel="stylesheet" href="/static/common/app.css">
+<script>const t = localStorage.getItem('theme'); if (t && t !== 'system') document.documentElement.dataset.theme = t;</script>
+<style>
+  [hidden] { display: none !important; }
+  main { max-width: 880px; }
+  #setupView, #setupForm, #restoreForm, #passwordView { display: grid; gap: 12px; }
+  #passwordView { max-width: 460px; margin: 0 auto; }
+  h1 { font-size: 22px; line-height: 1.25; margin: 8px 0 4px; }
+  .lead { margin: 0 0 14px; color: var(--ink-2); max-width: 68ch; }
+  .card h2 { font-size: 16px; margin: 0 0 4px; }
+  .card p { margin: 0 0 12px; max-width: 72ch; }
+  .card p:last-child { margin-bottom: 0; }
+  fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+  .order { display: flex; flex-wrap: wrap; gap: 4px 18px; list-style: none; margin: 0 0 14px; padding: 0; font-size: 13px; color: var(--ink-2); }
+  .order [aria-current] { color: var(--ink); font-weight: 600; }
+  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; }
+  .wide { grid-column: 1 / -1; }
+  .field { min-width: 0; }
+  .field > label { display: block; font-weight: 600; margin-bottom: 4px; }
+  .field label small { font-weight: 400; color: var(--ink-2); font-size: 12px; }
+  .field input:not([type=file], [type=checkbox], [type=radio]), .field select { width: 100%; padding: 8px 10px; }
+  .field input[type=file] { width: 100%; max-width: 100%; color: transparent; }   /* emptied after reading, so the browser's own "No file chosen" would mislead; #fileState says it */
+  #file::file-selector-button { color: var(--ink); background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px; font: inherit; cursor: pointer; }
+  .codeReset { flex: none; }
+  .nutIds { font-size: 13px; color: var(--ink-2); display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+  .nutIds > span { flex: none; }
+  .nutIds code { font: 600 12px/1.4 ui-monospace, Consolas, "DejaVu Sans Mono", monospace; color: var(--ink); background: var(--surface-2); border: 1px solid var(--border); border-radius: 4px; padding: 2px 6px; overflow-wrap: anywhere; min-width: 0; }
+  .hint { font-size: 12px; color: var(--ink-2); margin-top: 4px; overflow-wrap: anywhere; }
+  .field .msg { font-size: 13px; margin-top: 4px; }
+  .msg, .err { color: var(--bad); }
+  :root { --bad: #ff7b7b; }
+  @media (prefers-color-scheme: light) { :root:where(:not([data-theme="dark"])) { --bad: #b3191b; } }
+  :root[data-theme="light"] { --bad: #b3191b; }
+  :root { --check: #fbc34d; }   /* readable amber for a suggestion that needs checking */
+  @media (prefers-color-scheme: light) { :root:where(:not([data-theme="dark"])) { --check: #7a4f00; } }
+  :root[data-theme="light"] { --check: #7a4f00; }
+  [aria-invalid=true] { border-color: var(--bad); }
+  :is(input, select, button, a, summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .withbtn { display: flex; gap: 6px; } .withbtn input { flex: 1; min-width: 0; }
+  .withbtn select { flex: 1; min-width: 0; text-overflow: ellipsis; }
+  .adapter { display: flex; flex-direction: column; } .adapter .identify, .adapter .adGuide { order: 1; } .adapter .hint { order: 2; }   /* any error comes right after the choice, the hint last */
+  .adapter .autofind { flex: none; font-weight: 600; border-color: var(--accent); }
+  .adState { font-size: 13px; margin-top: 6px; overflow-wrap: anywhere; } .adState:empty { display: none; }
+  .adOffer { display: flex; align-items: center; gap: 8px 14px; border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 8px; padding: 10px 12px; margin-top: 8px; }
+  .adOffer > span { flex: 1; min-width: 0; overflow-wrap: anywhere; } .adOffer bdi { font-weight: 600; }
+  .adapter .identify { align-self: flex-start; margin-top: 8px; }
+  .adGuide { border: 1px solid var(--accent); border-radius: 8px; padding: 12px 14px; margin-top: 8px; background: var(--surface-2); overflow-wrap: anywhere; }
+  .adGuide p { margin: 4px 0 12px; } .adGuide .btns { display: flex; flex-wrap: wrap; gap: 8px; }
+  .unit { border-top: 1px solid var(--grid); padding: 14px 0 18px; }
+  .unithead { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 36px; margin-bottom: 8px; }
+  .unithead b { font-size: 15px; overflow-wrap: anywhere; min-width: 0; }
+  #fileState { overflow-wrap: anywhere; }
+  .choice { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }
+  .choice label { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; cursor: pointer; }
+  .choice label:has(:checked) { border-color: var(--accent); background: var(--surface-2); }
+  .choice span span { display: block; color: var(--ink-2); font-size: 12px; }
+  .find { align-self: end; }   /* in line with the region box; directly below it on a phone */
+  .find button { width: 100%; padding: 8px 16px; font-weight: 600; }
+  #findState { min-width: 0; overflow-wrap: anywhere; }
+  #findState:empty { display: none; }
+  #found { border-top: 1px solid var(--grid); padding-top: 14px; }
+  #found h3, #groups h3 { font-size: 14px; margin: 0 0 2px; color: var(--ink); text-transform: none; letter-spacing: 0; }
+  #scanBox { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 14px; align-items: center; border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 8px; padding: 12px 14px; margin-top: 10px; }
+  #scanBox .hint { margin: 0; }
+  #scan { padding: 8px 16px; font-weight: 600; border-color: var(--accent); }
+  #scanState { grid-column: 1 / -1; overflow-wrap: anywhere; } #scanState:empty { display: none; }
+  #foundList { display: grid; gap: 8px; margin: 10px 0; }
+  .pick { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr); gap: 2px 12px; align-items: start; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; cursor: pointer; }
+  .pick:has(:checked) { border-color: var(--accent); background: var(--surface-2); }
+  .pick > span { min-width: 0; overflow-wrap: anywhere; }
+  .pick span span { display: block; color: var(--ink-2); font-size: 12px; }
+  .pick bdi { font-weight: 600; }
+  /* Bluetooth result: a strip of its own, so it never reads as part of the tick (blue outline) */
+  .pick > .ble { grid-column: 2 / -1; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 10px; align-items: center; margin-top: 8px; padding: 8px 12px 8px 10px; border: 1px solid var(--axis); border-radius: 6px; background: var(--surface); }
+  .pick .ble > span { color: var(--ink); font-size: 13px; min-width: 0; overflow-wrap: anywhere; }
+  .pick .ble > .bleIcon { width: 20px; height: 20px; border-radius: 50%; background: var(--ink-2); color: var(--surface); font-size: 14px; font-weight: 700; line-height: 20px; text-align: center; }
+  .pick .ble > .bleTag { font-weight: 600; }
+  .pick .ble > .bleAddr { font: 600 15px/1.4 ui-monospace, Consolas, "DejaVu Sans Mono", monospace; overflow-wrap: normal; white-space: nowrap; }
+  .pick .ble > .bleNote { grid-column: 2 / -1; font-size: 12px; }
+  .pick .ble[data-state=none], .pick .ble[data-state=scanning], .pick .ble[data-state=checking] { border-style: dashed; }
+  .pick .ble[data-state=nearby] { border-color: var(--check); border-left-width: 5px; background: rgba(251, 179, 21, .14); }
+  .pick .ble[data-state=nearby] > .bleTag { color: var(--check); font-size: 14px; }
+  .pick .ble[data-state=nearby] > .bleIcon { background: #fbb315; color: #111; }
+  .pick .ble[data-state=verified] { border-color: var(--good-text); border-left-width: 5px; }   /* green only after the unit itself answered */
+  .pick .ble[data-state=verified] > .bleTag { color: var(--good-text); font-size: 14px; }
+  .pick .ble[data-state=verified] > .bleIcon { background: var(--good-text); }
+  .pick .ble:is([data-state=ambiguous], [data-state=missing], [data-state=failed]) > .bleTag { color: var(--bad); }
+  .pick .ble:is([data-state=ambiguous], [data-state=missing], [data-state=failed]) > .bleIcon { background: var(--bad); }
+  .bleHint.suggested { color: var(--check); }
+  .verify { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 14px; align-items: center; border: 1px solid var(--border); border-left: 5px solid var(--accent); border-radius: 8px; padding: 12px 14px; }
+  .verify .hint { margin: 0; } .verify .hint:empty, .verifyState:empty { display: none; }
+  .verifyGo { padding: 10px 18px; font-weight: 600; }
+  .verifyState { grid-column: 1 / -1; min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
+  .verifyState > b { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+  .verifyState > b > span { flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--ink-2); color: var(--surface); font-size: 14px; line-height: 22px; text-align: center; }
+  .verifyState p { margin: 4px 0 0 30px; }
+  .verify[data-state=verified] { border-color: var(--good-text); background: rgba(10, 172, 35, .08); }
+  .verify[data-state=verified] .verifyState > b { color: var(--good-text); } .verify[data-state=verified] .verifyState > b > span { background: var(--good-text); }
+  .verify[data-state=failed] { border-color: var(--bad); }
+  .verify[data-state=failed] .verifyState > b { color: var(--bad); } .verify[data-state=failed] .verifyState > b > span { background: var(--bad); }
+  .verifyFacts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 16px; margin: 10px 0 0 30px; }
+  .verifyFacts dt { color: var(--ink-2); font-size: 12px; } .verifyFacts dd { margin: 0; font-size: 16px; font-weight: 600; }
+  .verifyState .verifyClash { border-left: 4px solid var(--warning); background: var(--surface-2); border-radius: 4px; padding: 8px 12px; margin-top: 12px; }
+  .verifyFacts dd small { display: block; font-size: 12px; font-weight: 400; color: var(--ink-2); }
+  #typeUnits { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; }
+  .check { display: flex; gap: 10px; align-items: flex-start; font-weight: 600; margin-bottom: 12px; }
+  input[type=radio], input[type=checkbox] { margin: 3px 0 0; flex: none; accent-color: var(--accent); }
+  #groups { border-top: 1px solid var(--grid); margin-top: 16px; padding-top: 14px; }
+  .group { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) auto; gap: 4px 12px; align-items: start; padding: 12px 0; border-bottom: 1px solid var(--grid); }
+  .group .on { display: flex; gap: 6px; padding-top: 30px; cursor: pointer; }
+  .group > button { margin-top: 23px; padding: 8px 10px; }
+  .group .full { grid-column: 2 / -1; font-size: 12px; color: var(--ink-2); overflow-wrap: anywhere; }
+  .group .full b { color: var(--ink); }
+  #groupCount { margin: 12px 0; }
+  .addgroup .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
+  .facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 18px; margin: 0; }
+  .facts dt { color: var(--ink-2); } .facts dd { margin: 0; }
+  .submit { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+  .submit button { padding: 10px 18px; }
+  #rBusy { flex: 1 1 280px; min-width: 0; } #rBusy:empty { display: none; }
+  .submit [role=alert] { flex: 1 1 280px; min-width: 0; overflow-wrap: anywhere; }
+  button:disabled { opacity: .6; cursor: default; }
+  header button { background: none; border: 0; color: var(--accent); }
+  /* Mode choice and restoring a replacement Pi */
+  .choice.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .choice.last { margin-bottom: 0; }
+  .choice em { font-style: normal; color: var(--ink-2); white-space: nowrap; }
+  #restoreForm input[type=file] { color: var(--ink); }   /* these names stay useful: the files are sent as chosen */
+  #restoreForm input[type=file]::file-selector-button { color: var(--ink); background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px; font: inherit; cursor: pointer; }
+  #restoreForm .btns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 14px; }
+  #rState.note { flex: 1 1 100%; }
+  #restoreForm :is(.facts, .rUnit) { overflow-wrap: anywhere; }
+  .facts dd small { display: block; font-size: 12px; color: var(--ink-2); }
+  .rUnit { border-top: 1px solid var(--grid); padding: 12px 0; } .rUnit:last-child { padding-bottom: 0; }
+  .rUnit > b { display: block; font-size: 15px; } .rUnit > span { color: var(--ink-2); font-size: 13px; }
+  .note { border-left: 4px solid var(--warning); background: var(--surface-2); border-radius: 4px; padding: 10px 12px; font-size: 13px; }
+  .note b { display: block; font-size: 14px; }
+  @media (max-width: 760px) { .choice.three { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 620px) {
+    #restoreForm .btns button { width: 100%; min-height: 40px; }
+    .grid, .choice, .facts { grid-template-columns: minmax(0, 1fr); }
+    .facts { gap: 0; } .facts dd { margin-bottom: 10px; }
+    .submit button { width: 100%; }
+    .pick { grid-template-columns: auto minmax(0, 1fr); } .pick > span { grid-column: 2; }
+    .pick > .ble { grid-column: 1 / -1; grid-template-columns: auto minmax(0, 1fr); } .pick .ble > .bleAddr { grid-column: 2; }
+    #typeUnits { padding: 8px 0; }
+    #scanBox, .verify { grid-template-columns: minmax(0, 1fr); }
+    .verifyFacts { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-left: 0; } .verifyState p { margin-left: 0; }
+    .adOffer { flex-direction: column; align-items: stretch; } .adGuide .btns button, .adapter .identify { width: 100%; }
+    .submit [role=alert]:empty { display: none; }
+    .group { grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; }
+    .group .on { order: -2; padding-top: 8px; } .group > button { order: -1; margin-top: 0; }
+    .group .field, .group .full { grid-column: 1 / -1; }
+  }
+</style>
+</head>
+<body>
+<header><div class="brand">Pecron NUT · Setup</div><div style="flex:1"></div>
+  <button type="button" id="signout">Sign out</button></header>
+<main>
+  <noscript><div class="card">Setup needs JavaScript. Turn it on for this page and reload.</div></noscript>
+
+  <section id="passwordView" hidden>
+    <div>
+      <h1>Choose a new password</h1>
+      <p class="lead">Replace the password this Pi was installed with before you set anything up.</p>
+      <ol class="order"><li aria-current="step">1. Password</li><li>2. Two-factor sign-in</li><li>3. Units</li></ol>
+    </div>
+    <form class="card" id="passwordForm" method="post" autocomplete="off" novalidate>
+      <div class="grid">
+        <div class="field wide"><label for="oldPw">Current password</label><input id="oldPw" type="password" autocomplete="current-password"></div>
+        <div class="field wide"><label for="newPw">New password</label><input id="newPw" type="password" autocomplete="new-password"><div class="hint">At least 12&nbsp;characters.</div></div>
+        <div class="field wide"><label for="newPw2">New password again</label><input id="newPw2" type="password" autocomplete="new-password"></div>
+      </div>
+      <p class="hint" style="margin:12px 0">You'll be signed out. Sign in with the new password to set up two-factor sign-in.</p>
+      <div class="submit"><button class="primary" id="passwordGo">Change password</button><div class="err" id="passwordError" role="alert"></div></div>
+    </form>
+  </section>
+
+  <div id="setupView" hidden>
+    <div>
+      <h1>Set up this Pi</h1>
+      <p class="lead">Tell the Pi which Pecron units to read. It will monitor them and report their status. Automatic shutdown and AC control stay off.</p>
+      <ol class="order" style="margin-bottom:2px"><li>1. Password</li><li>2. Two-factor sign-in</li><li aria-current="step" id="stepUnits">3. Units</li><li id="stepConnect" hidden>4. Connect</li></ol>
+    </div>
+
+    <section class="card" aria-labelledby="startTitle">
+      <h2 id="startTitle" style="margin-bottom:10px">What are you setting up?</h2>
+      <div class="choice last" role="radiogroup" aria-labelledby="startTitle">
+        <label><input type="radio" name="start" value="new" autocomplete="off" checked><span>A new Pi<span>Enter the units and settings on this page</span></span></label>
+        <label><input type="radio" name="start" value="restore" autocomplete="off"><span>A replacement Pi<span>Restore an earlier Pi's settings and history from its encrypted backup</span></span></label>
+      </div>
+    </section>
+
+  <form id="restoreForm" method="post" autocomplete="off" novalidate hidden>
+    <fieldset class="card" id="rFiles" aria-labelledby="rFilesTitle">
+      <h2 id="rFilesTitle">Backup and recovery key</h2>
+      <p class="muted">Choose the encrypted backup and the recovery key file you saved separately. Nothing is saved on this Pi until you restore at the end. Together these files unlock the unit keys, the NUT password and any saved alert credentials, so keep them apart.</p>
+      <div class="grid">
+        <div class="field"><label for="rBackup">Encrypted backup</label><input id="rBackup" type="file"><div class="hint">Download it from the central dashboard, or use the copy you downloaded from the old Pi. Up to 32&nbsp;MB.</div></div>
+        <div class="field"><label for="rKey">Recovery key file</label><input id="rKey" type="file"><div class="hint">The central dashboard doesn't have this file. Without it the backup can't be opened, so choose “A new Pi” and enter the settings again.</div></div>
+      </div>
+      <div class="btns"><button type="button" class="primary" id="rOpen">Open backup</button><span id="rState" role="status"></span></div>
+    </fieldset>
+    <div id="rReview" style="display:grid;gap:12px" hidden>
+      <section class="card" aria-labelledby="rWhatTitle"><h2 id="rWhatTitle" tabindex="-1">Check what will be restored</h2><p class="muted" id="rMade"></p>
+        <div id="rUnits"></div>
+        <dl class="facts" id="rNut" style="border-top:1px solid var(--grid);padding-top:14px"></dl></section>
+      <section class="card" aria-labelledby="rNotTitle"><h2 id="rNotTitle" style="margin-bottom:10px">What isn't restored</h2>
+        <dl class="facts">
+          <dt>Power control</dt><dd>Automatic shutdown and AC control start disarmed. No earlier AC state, countdown or command comes back.</dd>
+          <dt>Passwords and sign-in</dt><dd>User passwords, two-factor sign-in, recovery codes and open sessions aren't in the backup.</dd>
+          <dt>Central dashboard</dt><dd id="rLink"></dd>
+          <dt>History</dt><dd id="rLost"></dd>
+        </dl></section>
+      <fieldset class="card" id="rAdapters" aria-labelledby="rAdaptersTitle" hidden>
+        <h2 id="rAdaptersTitle">RS485 adapters</h2>
+        <p class="muted">These units used an adapter on the old Pi. Plug the adapters into this Pi and choose each one again, or choose Bluetooth only.</p>
+        <div id="rPorts" class="grid"></div>
+        <div class="btns"><button type="button" id="rFind">Autofind</button><span id="rFindState" role="status"></span></div>
+      </fieldset>
+      <fieldset class="card" id="rPanel" aria-labelledby="rPanelTitle" hidden>
+        <h2 id="rPanelTitle">E-paper display</h2>
+        <p class="muted">The old Pi used a Waveshare 3.97&nbsp;inch e-Paper HAT+. <span id="rTurn"></span></p>
+        <div class="field">
+          <div class="choice last" role="radiogroup" aria-labelledby="rPanelTitle">
+            <label><input type="radio" name="rEpaper" id="rEpaperOn" value="on" autocomplete="off"><span>The HAT+ is installed on this Pi<span>Turn on the display</span></span></label>
+            <label><input type="radio" name="rEpaper" value="off" autocomplete="off"><span>Leave the display off<span>You can turn it on later in Admin</span></span></label>
+          </div>
+        </div>
+        <div class="note" id="rPanelNote" style="margin-top:14px" hidden><b>This changes the Pi's hardware settings</b>Restoring prepares SPI. The display uses SPI0 CE0 and GPIO 17, 18, 24 and 25, so nothing else can use those pins. The Pi may need a reboot before the display works, and it won't reboot by itself. If you turn the display off later, SPI stays on because other hardware may share it.</div>
+      </fieldset>
+      <fieldset class="card" aria-labelledby="rChecksTitle">
+        <h2 id="rChecksTitle" style="margin-bottom:10px">Before you restore</h2>
+        <div class="field"><div><label class="check"><input type="checkbox" id="rOff" autocomplete="off"> <span>The old Pi is off and will stay off.<span class="hint" style="display:block;font-weight:400">If both run, they compete for the units, both answer NUT clients and both may send alerts.</span></span></label></div></div>
+        <div class="field" id="rAddrField"><div><label class="check"><input type="checkbox" id="rAddr" autocomplete="off"> <span>NUT clients will reach this Pi.<span class="hint" style="display:block;font-weight:400"><span id="rHost"></span>Clients still use the old Pi's network address. Give this Pi that address, or update every client.</span></span></label></div></div>
+        <div class="field"><div><label class="check"><input type="checkbox" id="rClock" autocomplete="off"> <span>This Pi's clock is right.<span class="hint" style="display:block;font-weight:400" id="rTime"></span></span></label></div></div>
+        <div class="note"><b>The units haven't been contacted yet</b>Their Bluetooth connection is only tried once monitoring starts. Check on the Overview that every unit is reporting.</div>
+      </fieldset>
+      <div class="submit"><button class="primary" id="rGo">Restore and start monitoring</button><span class="muted" id="rBusy" role="status"></span><div class="err" id="rError" role="alert"></div></div>
+    </div>
+  </form>
+
+  <form id="setupForm" method="post" autocomplete="off" novalidate>
+    <fieldset class="card" id="modeCard" aria-labelledby="modeTitle">
+      <h2 id="modeTitle">Dashboard mode</h2>
+      <p class="muted">Where you want to see this Pi's units. Monitoring, history and NUT always run on this Pi. You can change this later in Admin.</p>
+      <div class="choice three" role="radiogroup" aria-labelledby="modeTitle">
+        <label><input type="radio" name="dashMode" value="standalone" autocomplete="off" checked><span>Standalone <em>· Default</em><span>Use this Pi's own dashboard. You can connect it later.</span></span></label>
+        <label><input type="radio" name="dashMode" value="managed" autocomplete="off"><span>Managed<span>Use a central dashboard. Local sign-in stays available for setup and recovery.</span></span></label>
+        <label><input type="radio" name="dashMode" value="hybrid" autocomplete="off"><span>Hybrid<span>Use both dashboards. Recommended for existing sites.</span></span></label>
+      </div>
+      <div class="hint" id="modeHint" role="status"></div>
+    </fieldset>
+
+    <fieldset class="card" id="location" aria-labelledby="locationTitle">
+      <h2 id="locationTitle">Location</h2>
+      <p class="muted">Where this Pi and its units are. The dashboard groups the units under this name.</p>
+      <div class="grid">
+        <div class="field"><label for="locationName">Location name</label><input id="locationName" maxlength="64" value="Local UPS" autocomplete="off"></div>
+        <div class="field"><label for="locationCode">Location code <small id="locationCodeMode"></small></label>
+          <div class="withbtn"><input id="locationCode" maxlength="16" placeholder="local" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" class="codeReset" id="locationCodeReset" aria-label="Reset the location code to the automatic one" hidden>Reset</button></div>
+          <div class="hint" id="locationCodeHint"></div></div>
+      </div>
+    </fieldset>
+
+    <fieldset class="card" id="keys" aria-labelledby="keysTitle">
+      <h2 id="keysTitle">Unit keys</h2>
+      <p class="muted">The Pi needs each unit's local key to read it over Bluetooth.</p>
+      <div class="choice">
+        <label><input type="radio" name="method" value="import" checked><span>Import a file<span>From an existing pecron-monitor setup</span></span></label>
+        <label><input type="radio" name="method" value="cloud"><span>Find units with Pecron<span>With your Pecron account, over the internet</span></span></label>
+      </div>
+      <div id="importBox" class="field">
+        <label for="file">pecron-monitor configuration file</label>
+        <input id="file" type="file" accept=".yaml,.yml">
+        <div class="hint">Your browser reads the <b>devices</b> list and sends only the device key, local key and Bluetooth address of the units you set up below. Nothing else in the file is sent.</div>
+        <div id="fileState" role="status" style="margin-top:8px">No file chosen.</div>
+      </div>
+      <div id="cloudBox" class="grid" hidden>
+        <div class="field"><label for="email">Pecron account email</label><input id="email" type="email" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+        <div class="field"><label for="cloudPw">Pecron account password</label><input id="cloudPw" type="password" autocomplete="off"></div>
+        <div class="field"><label for="region">Account region</label><select id="region"><option value="na">North America</option><option value="eu">Europe</option><option value="cn">China</option></select></div>
+        <div class="find"><button type="button" class="primary" id="findUnits">Sign in and find units</button></div>
+        <div id="findState" class="wide" role="status"></div>
+        <div class="hint wide" style="margin-top:0">The page doesn't save these. The password is cleared after each attempt.</div>
+        <div id="found" class="field wide" role="group" aria-labelledby="foundTitle" hidden>
+          <h3 id="foundTitle">Choose units</h3>
+          <div class="muted">Tick each main unit this Pi should read. Leave expansion packs unticked, since they belong to their main unit.</div>
+          <div id="scanBox" hidden>
+            <button type="button" id="scan">Scan nearby</button>
+            <div class="hint">Optional. Fills in missing Bluetooth addresses. The Pi looks for nearby powered-on units for about 10&nbsp;seconds.</div>
+            <div id="scanState" role="status"></div>
+          </div>
+          <div id="foundList"></div>
+          <div class="hint" id="foundNote"></div>
+          <div class="hint">Unit not listed? <button type="button" id="typeUnits">Type the details yourself</button></div>
+        </div>
+      </div>
+    </fieldset>
+
+    <fieldset class="card" aria-labelledby="unitsTitle">
+      <h2 id="unitsTitle">Pecron units</h2>
+      <p class="muted">Add each main unit this Pi reads. Expansion packs belong to their main unit.</p>
+      <div id="units"></div>
+      <p id="noUnits" hidden>No units chosen yet. Tick them in the list above.</p>
+      <button type="button" id="addUnit">Add another unit</button>
+    </fieldset>
+
+    <fieldset class="card" aria-labelledby="nutTitle">
+      <h2 id="nutTitle">NUT status</h2>
+      <p class="muted">Lets NUT clients read each unit's status. One NUT server runs on this Pi. All units share the same list of shutdown groups. The server reports status only and won't tell a client to shut down.</p>
+      <label class="check"><input type="checkbox" id="nutOn" checked> Turn on the NUT server</label>
+      <div class="grid" id="nutBox">
+        <div class="field"><label for="allow">Allowed network <small>optional</small></label><input id="allow" placeholder="192.168.1.0/24" autocapitalize="off" spellcheck="false"><div class="hint">One private IPv4 network in CIDR form. Every device on it can see the status of each unit. Leave blank to allow only this Pi.</div></div>
+        <div class="field"><label for="nutPw">Password for the user “monitor”</label>
+          <div class="withbtn"><input id="nutPw" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" id="showPw" aria-pressed="false">Show</button><button type="button" id="makePw">Generate</button></div>
+          <div class="hint">16 to 128&nbsp;characters. Save it now for your NUT clients; this page won't show it again.</div></div>
+      </div>
+      <div id="groups" role="group" aria-labelledby="groupsTitle">
+        <h3 id="groupsTitle">Shutdown groups</h3>
+        <div class="muted">Machines that shut down together. Each NUT client connects to one group. Set when each group shuts down in Admin after setup. Each ID follows its label until you type your own.</div>
+        <div id="groupList"></div>
+        <div id="groupCount" role="status"></div>
+        <div class="field addgroup"><div class="row"><button type="button" id="addGroup">Add group</button><button type="button" data-restore="hosts">Add Server Rack</button><button type="button" data-restore="infra">Add Network Rack</button></div></div>
+      </div>
+    </fieldset>
+
+    <fieldset class="card" id="displayCard" aria-labelledby="displayTitle">
+      <h2 id="displayTitle">E-paper display <small class="muted" style="font-weight:400;font-size:12px">optional</small></h2>
+      <p class="muted">Shows the status of this Pi's units on a small screen fitted to the Pi. Each Pi can have one display, shared by all its units. Monitoring works without it, and you can change this later in Admin.</p>
+      <label class="check" style="margin-bottom:0"><input type="checkbox" id="epaperOn" autocomplete="off" aria-describedby="epaperModel"> <span>Turn on the display<span class="hint" id="epaperModel" style="display:block;font-weight:400">Only for the Waveshare 3.97&nbsp;inch e-Paper HAT+, black and white, 800&nbsp;×&nbsp;480. Leave this off for any other display.</span></span></label>
+      <div id="epaperBox" style="margin-top:14px" hidden>
+        <div class="choice" role="radiogroup" aria-label="Display rotation">
+          <label><input type="radio" name="epaperRotate" value="0" autocomplete="off" checked><span>Standard<span>The usual way up</span></span></label>
+          <label><input type="radio" name="epaperRotate" value="180" autocomplete="off"><span>Rotated 180°<span>If the picture would be upside down</span></span></label>
+        </div>
+        <div class="note"><b>This changes the Pi's hardware settings</b>Saving prepares SPI. The display uses SPI0 CE0 and GPIO 17, 18, 24 and 25, so nothing else can use those pins. The Pi may need a reboot before the display works, and it won't reboot by itself. If you turn the display off later, SPI stays on because other hardware may share it.</div>
+      </div>
+    </fieldset>
+
+    <section class="card" aria-labelledby="offTitle">
+      <h2 id="offTitle" style="margin-bottom:10px">What stays off</h2>
+      <dl class="facts">
+        <dt>Automatic shutdown</dt><dd>Disarmed. This page can't arm it. Set the shutdown points in Admin after setup.</dd>
+        <dt>Automatic AC control</dt><dd>Disarmed. This page can't arm it.</dd>
+      </dl>
+    </section>
+
+  </form>
+
+  <section class="card" id="alertsCard" aria-labelledby="alertsTitle">
+    <h2 id="alertsTitle">Alerts <small class="muted" style="font-weight:400;font-size:12px">optional</small></h2>
+    <p class="muted">Get told about an outage when this page isn't open. Each channel saves on its own, right away. You can also do this later in Admin.</p>
+    <div id="notify"></div>
+  </section>
+
+  <div class="submit" id="setupSubmit"><button class="primary" id="setupGo" form="setupForm">Save and start monitoring</button><div class="hint" id="saveNote" hidden></div><div class="err" id="setupError" role="alert"></div></div>
+  </div>
+</main>
+
+<template id="unitTemplate">
+  <div class="unit" role="group">
+    <div class="unithead"><b></b><button type="button" class="remove">Remove</button></div>
+    <div class="grid">
+      <div class="field"><label>Name</label><input data-k="name" maxlength="64" placeholder="Server Rack UPS"></div>
+      <div class="field"><label>Short code <small class="codeMode"></small></label><div class="withbtn"><input data-k="id" maxlength="16" placeholder="SRU1" autocapitalize="characters" spellcheck="false"><button type="button" class="codeReset" hidden>Reset</button></div><div class="hint codeHint"></div></div>
+      <div class="wide nutIds"></div>
+      <div class="field"><label>Model</label><input data-k="model" maxlength="64" placeholder="E3800"></div>
+      <div class="field"><label>Total usable capacity (Wh)</label><input data-k="capacity_wh" inputmode="numeric" placeholder="11520"><div class="hint">The main unit plus all its expansion packs. For example, three 3,840&nbsp;Wh batteries total 11,520&nbsp;Wh.</div></div>
+      <div class="field"><label>Device key</label><input data-k="device_key" maxlength="17" placeholder="A1B2C3D4E5F6" autocapitalize="characters" spellcheck="false"><div class="hint">12&nbsp;characters, 0–9 and A–F. A file or a unit you tick fills this in.</div></div>
+      <div class="field"><label>Bluetooth address <small class="bleOpt"></small></label><input data-k="ble_address" maxlength="17" placeholder="02:00:00:00:00:01" autocapitalize="characters" spellcheck="false"><div class="hint bleHint"></div></div>
+      <div class="wide verify" role="group" data-state="idle"><button type="button" class="verifyGo primary">Verify connection</button><div class="hint verifyHint"></div><div class="verifyState" role="status"></div></div>
+      <div class="field wide adapter"><label>RS485 adapter <small>optional, recommended</small></label>
+        <div class="withbtn"><select data-k="rs485_port"><option value="">Bluetooth only</option></select><button type="button" class="autofind">Autofind</button></div>
+        <div class="adState"></div>
+        <div class="adOffer" hidden><span></span><button type="button" class="confirmAdapter"></button></div>
+        <button type="button" class="identify">Identify by plugging it in</button>
+        <div class="adGuide" role="group" hidden><b></b><p role="status"></p><div class="btns"><button type="button" class="primary guideNext"></button><button type="button" class="guideRestart">Start over</button><button type="button" class="guideCancel">Cancel</button></div></div>
+        <div class="hint adHint"></div></div>
+    </div>
+  </div>
+</template>
+
+<template id="groupTemplate">
+  <div class="group" role="group">
+    <label class="on"><input type="checkbox" data-g="enabled" checked> On</label>
+    <div class="field"><label>Label</label><input data-g="label" maxlength="64" placeholder="Server Rack 2" autocomplete="off"></div>
+    <div class="field"><label>ID <small class="idMode"></small></label><input data-g="name" maxlength="16" placeholder="server_rack_2" autocomplete="off" autocapitalize="off" spellcheck="false"><div class="hint idHint"></div></div>
+    <button type="button" class="dropGroup">Remove</button>
+    <div class="full"></div>
+  </div>
+</template>
+
+<script src="/static/notifications.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const go = url => location.assign(url);
+const post = (url, body, signal) => fetch(url, { method: 'POST', credentials: 'same-origin', signal, headers: { 'Content-Type': 'application/json', 'X-PNUT': '1' }, body: JSON.stringify(body) });
+const hex12 = s => s.replace(/[:\-\s]/g, '').toUpperCase();
+const MAC = /^[0-9A-F]{2}(:[0-9A-F]{2}){5}$/;
+const LABEL = /^[\p{L}\p{N}_ .()+\/-]{1,64}$/u;
+const PORT = /^\/dev\/serial\/by-(id|path)\/(?!\.{1,2}$)[\w.:+@-]+$/;
+const LOCAL_KEY = /^([A-Za-z0-9+\/]{22}==|[A-Za-z0-9+\/]{32}|[A-Za-z0-9+\/]{43}=)$/;   // base64 of 16, 24 or 32 bytes
+const wholeNumber = s => /^(\d+|\d{1,3}(,\d{3})+)$/.test(s) ? Number(s.replace(/,/g, '')) : NaN;
+const MAX_BODY = 100000;               // the dashboard server's request limit
+let imported = null;                   // allowed device fields from the chosen file; memory only
+let lookup = null;                     // the unit list from Pecron: { id, email, region, until, devices }; memory only
+let readNo = 0, findNo = 0, unitNo = 0, busy = false, finding = false, scanning = null, lookupTimer = 0;   // scanning: the scan that is running, if any
+let verifying = null, asking = 0;      // verifying: the connection check that is running, kept until the Pi answers even if its result is no longer wanted. asking: lookups and scans the Pi hasn't answered yet
+const unticked = new Map();            // cards of units that were unticked, so ticking again brings their details back
+let adapters = null;                   // the last list of USB serial adapters: [{ port, label, by_port, socket }]; null until the first search
+let adapting = false, adapterError = '', fresh = new Set();   // fresh: adapters (adapterKey) that weren't in the list before
+let guide = null;                      // the unit being identified by plugging its adapter in: { card, key, step, base, hit, note }
+const portNames = new Map();           // labels seen so far, so an adapter that goes missing keeps its name
+let notify = null;                     // the alerts card: saves on its own, outside the setup form
+
+// ---- field errors
+function mark(input, text) {
+  const field = input.closest('.field');
+  let m = field.querySelector('.msg');
+  if (!m) { m = document.createElement('div'); m.className = 'msg'; m.id = `${input.id}-msg`; field.append(m); }
+  m.textContent = text; input.setAttribute('aria-invalid', 'true'); input.setAttribute('aria-describedby', m.id);
+}
+function unmark(input) {
+  input.removeAttribute('aria-invalid'); input.removeAttribute('aria-describedby');
+  input.closest('.field')?.querySelector('.msg')?.remove();
+}
+const unmarkAll = root => root.querySelectorAll('[aria-invalid]').forEach(unmark);
+document.addEventListener('input', e => { if (e.target.matches('[aria-invalid]')) unmark(e.target); });
+function focusFirst(root) { root.querySelector('[aria-invalid]')?.focus(); }
+
+async function answer(r, signal) {
+  const d = await r.json().catch(() => ({}));
+  if (signal?.aborted) throw Error();
+  if (r.status === 401) { go('/login'); return null; }
+  return r.ok && (d.ok || Array.isArray(d.devices) || Array.isArray(d.adapters) || d.verified === true) ? { ok: true, data: d } : { error: d.error || `The Pi refused the request (${r.status}).` };
+}
+
+// ---- password change
+const pwInputs = ['oldPw', 'newPw', 'newPw2'].map($);
+$('passwordForm').onsubmit = async e => {
+  e.preventDefault(); if (busy) return;
+  const [old, a, b] = pwInputs; unmarkAll(e.target); $('passwordError').textContent = '';
+  if (!old.value) mark(old, 'Enter the current password.');
+  if (a.value.length < 12) mark(a, 'Use at least 12 characters.');
+  else if (a.value === old.value) mark(a, 'Choose a different password.');
+  if (a.value !== b.value) mark(b, "The new passwords don't match.");
+  if (e.target.querySelector('[aria-invalid]')) return focusFirst(e.target);
+  busy = true; $('passwordGo').disabled = true;
+  let res;
+  try { res = await answer(await post('/api/me/password', { old: old.value, new: a.value })); }
+  catch (x) { res = { error: "The Pi didn't answer. The password may have changed; try signing in with the new one." }; }
+  pwInputs.forEach(i => { i.value = ''; });
+  busy = false; $('passwordGo').disabled = false;
+  if (res?.ok) go('/login'); else if (res) { $('passwordError').textContent = res.error; old.focus(); }
+};
+
+// ---- file import: keep only the listed fields of each device. Anything the reader isn't sure about is refused.
+const KEEP = ['device_key', 'auth_key', 'ble_address'];   // everything else in the file is dropped here
+const indentOf = s => s.match(/^ */)[0].length;
+function scalar(raw, block, key) {
+  let v = (raw || '').trim();
+  if (block.length || /^[&*|>{[!]/.test(v)) throw Error(`The file's ${key} isn't written as a simple value.`);
+  if (v[0] === '"') {
+    const m = v.match(/^("(?:[^"\\]|\\.)*")\s*(?:#.*)?$/);
+    try { return JSON.parse(m[1]); } catch (x) { throw Error(`The file's ${key} couldn't be read.`); }
+  }
+  if (v[0] === "'") {
+    const m = v.match(/^'((?:[^']|'')*)'\s*(?:#.*)?$/);
+    if (!m) throw Error(`The file's ${key} couldn't be read.`);
+    return m[1].replace(/''/g, "'");
+  }
+  v = v.replace(/(^|\s)#.*$/, '').trim();
+  return /^(~|null)?$/i.test(v) ? '' : v;
+}
+function readDevices(text) {
+  const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/);
+  const starts = lines.flatMap((l, i) => /^(["']?)devices\1:\s*(#.*)?$/.test(l) ? [i] : []);
+  if (starts.length !== 1) throw Error('No readable devices list was found in this file. Choose the configuration file pecron-monitor created.');
+  const items = [];
+  let dash = -1;
+  for (const line of lines.slice(starts[0] + 1)) {
+    if (/^\s*(#.*)?$/.test(line)) continue;
+    if (/^([^\s-]|---)/.test(line)) break;
+    if (/^ *\t/.test(line)) throw Error('The devices list is indented with tabs, which this file format does not allow.');
+    const n = indentOf(line), item = /^ *-( |$)/.test(line);
+    if (dash < 0) { if (!item) throw Error("The devices list couldn't be read."); dash = n; }
+    if (n < dash) throw Error("The devices list couldn't be read.");
+    if (n === dash) {
+      if (!item) throw Error("The devices list couldn't be read.");
+      items.push([]);
+      const rest = ' '.repeat(dash + 1) + line.slice(dash + 1);
+      if (rest.trim()) items.at(-1).push(rest);
+    } else items.at(-1).push(line);
+  }
+  if (!items.length) throw Error('The devices list in this file is empty.');
+  const seen = new Set();
+  return items.map(item => {
+    const k = item.length ? indentOf(item[0]) : 0, fields = new Map();
+    let cur = null;
+    for (const line of item) {
+      const n = indentOf(line);
+      if (n > k || (n === k && /^ *- /.test(line))) {
+        if (!cur) throw Error("The devices list couldn't be read.");
+        cur.block.push(line.slice(k)); continue;
+      }
+      const m = n === k && line.slice(k).match(/^(["']?)([\w-]+)\1:(?:\s+(.*))?$/);
+      if (!m || fields.has(m[2])) throw Error("The devices list couldn't be read.");
+      fields.set(m[2], cur = { raw: m[3], block: [] });
+    }
+    const d = { device_key: '', auth_key: '', ble_address: '' };
+    for (const key of KEEP) if (fields.has(key)) d[key] = scalar(fields.get(key).raw, fields.get(key).block, key);
+    d.device_key = hex12(d.device_key || '');
+    if (!/^[0-9A-F]{12}$/.test(d.device_key)) throw Error('A device in the file has no usable device key.');
+    if (seen.has(d.device_key)) throw Error(`Device ${d.device_key} is in the file twice.`);
+    seen.add(d.device_key);
+    if (!d.auth_key) throw Error(`Device ${d.device_key} has no local key in the file. Run pecron-monitor's setup for it first, or get the key from Pecron.`);
+    d.ble_address = d.ble_address.trim().toUpperCase();
+    if (!MAC.test(d.ble_address)) d.ble_address = '';
+    return d;
+  });
+}
+function fileState(text, bad) { $('fileState').className = bad ? 'err' : ''; $('fileState').textContent = text; }
+function dropImport() { imported = null; readNo++; $('file').value = ''; fileState('No file chosen.'); drawFound(); }
+$('file').onchange = async () => {
+  const f = $('file').files[0]; if (!f) return;
+  dropImport(); unmark($('file'));
+  const mine = readNo;
+  try {
+    if (f.size > 2e6) throw Error('This file is too large to be a pecron-monitor configuration.');
+    const found = readDevices(await f.text());
+    if (mine !== readNo) return;
+    imported = found; fillFrom(found);
+    fileState(`${found.length === 1 ? '1 unit' : `${found.length} units`} found in ${f.name}. Fill in the remaining details below.`);
+  } catch (x) { if (mine === readNo) fileState(x.message, true); }
+};
+
+// ---- units
+const cards = () => [...$('units').children];
+const fld = (card, k) => card.querySelector(`[data-k=${k}]`);
+const method = () => document.querySelector('[name=method]:checked').value;
+function addUnit() {
+  const card = $('unitTemplate').content.firstElementChild.cloneNode(true), n = ++unitNo;
+  card.querySelectorAll('[data-k]').forEach(i => {
+    i.id = `u${n}-${i.dataset.k}`; i.autocomplete = 'off';
+    i.closest('.field').querySelector('label').htmlFor = i.id;
+  });
+  card.querySelector('.autofind').id = `u${n}-autofind`; card.querySelector('.adState').id = `u${n}-adapterState`;
+  card.querySelector('.verifyGo').id = `u${n}-verify`; card.querySelector('.verifyHint').id = `u${n}-verifyHint`;
+  card.querySelector('.verifyGo').setAttribute('aria-describedby', `u${n}-verifyHint`); card.querySelector('.verifyGo').onclick = () => verifyUnit(card);
+  card.querySelector('.autofind').onclick = () => autofind(card);
+  card.querySelector('.confirmAdapter').onclick = () => { const a = changedAdapter(card); if (a && !guide && !adapting) useAdapter(card, a); };
+  card.querySelector('.adGuide p').id = `u${n}-guideText`; card.querySelector('.guideNext').setAttribute('aria-describedby', `u${n}-guideText`);
+  card.querySelector('.identify').onclick = () => { if (!guide && !adapting && !busy && !verifying) startGuide(card); };
+  card.querySelector('.guideRestart').onclick = () => { if (!adapting) startGuide(card); };
+  card.querySelector('.guideCancel').onclick = () => { guide = null; drawAdapters(); card.querySelector(adapting ? '[data-k=rs485_port]' : '.identify').focus(); };
+  card.querySelector('.guideNext').onclick = guideNext;
+  fld(card, 'rs485_port').addEventListener('change', drawAdapters);
+  fld(card, 'name').addEventListener('input', titles);
+  fld(card, 'device_key').addEventListener('input', () => {   // an address found for one unit never moves to another
+    const f = card.filled, ble = fld(card, 'ble_address'), d = listed(card);
+    if (f?.scanned && f.scanned !== hex12(fld(card, 'device_key').value)) { if (ble.value === f.ble_address) ble.value = ''; f.ble_address = f.scanned = ''; }
+    if (d?.match === 'nearby') fillAddress(card, d);
+    drawFound(); drawAdapters();       // a guide started for another device key ends here
+  });
+  fld(card, 'ble_address').addEventListener('input', () => {   // typed now, so a scan leaves it alone
+    if (card.filled) card.filled.ble_address = card.filled.scanned = '';
+    drawFound();
+  });
+  card.querySelector('.remove').onclick = () => {
+    const at = cards().indexOf(card), d = listed(card);
+    if (d) { pick(d, false); $(`pick-${d.device_key}`).focus(); return; }
+    card.remove(); titles();
+    (cards()[Math.max(0, at - 1)] || $('foundList')).querySelector('input').focus();
+  };
+  const code = fld(card, 'id');
+  code.addEventListener('input', () => { if (code.value.trim()) card.dataset.ownCode = '1'; else delete card.dataset.ownCode; titles(); });   // once typed, the name no longer changes it
+  code.addEventListener('blur', () => { if (!code.value.trim()) titles(); });   // cleared: back to automatic
+  card.querySelector('.codeReset').onclick = () => { delete card.dataset.ownCode; code.value = ''; unmark(code); titles(); code.focus(); };
+  $('units').append(card); titles(); drawMethod();
+  return card;
+}
+// Short codes: each follows its unit's name until the admin types one. NUT IDs start with it, so no two units share one.
+const nameWords = s => s.normalize('NFKD').replace(/\p{M}/gu, '').split(/[^A-Za-z0-9]+/).filter(Boolean);
+function unitCode(name, taken) {         // Server Rack UPS -> SRU1, Garage -> GAR1, Server Rack 2 -> SR2
+  if (!name.trim()) return '';
+  const w = nameWords(name);
+  let n = w.length > 1 && /^\d{1,4}$/.test(w.at(-1)) ? Math.max(1, Number(w.pop())) : 1;
+  const one = w.length === 1 && (/\d/.test(w[0]) ? w[0].slice(0, 12) : w[0].slice(0, 3));
+  const base = (one || w.map(x => x[0]).join('').slice(0, 8) || 'UPS').toUpperCase(), gap = /\d$/.test(base) ? '_' : '';   // a name in another alphabet still gets a code that works
+  const make = () => { const end = gap + n; return base.slice(0, 16 - end.length) + end; };
+  while (taken.has(make())) n++;
+  return make();
+}
+const codeUp = card => fld(card, 'id').value.trim().toUpperCase();
+const ownCode = card => !!codeUp(card) && (!!card.dataset.ownCode || fld(card, 'id').value !== card.autoCode);
+function drawCodes(leaving) {
+  const all = cards(), nameOf = c => fld(c, 'name').value.trim(), auto = all.filter(c => !ownCode(c));
+  const put = c => { const i = fld(c, 'id'); c.codeFor = nameOf(c); i.value = c.autoCode = unitCode(c.codeFor, new Set(all.filter(o => o !== c).map(codeUp))); if (i.value) unmark(i); };
+  const waits = c => !leaving && !codeUp(c) && document.activeElement === fld(c, 'id');   // just cleared and still being typed in
+  const changed = auto.filter(c => !waits(c) && (c.codeFor !== nameOf(c) || !codeUp(c)));
+  changed.forEach(c => { fld(c, 'id').value = ''; }); changed.forEach(put);
+  for (const c of auto.reverse()) if (codeUp(c) && all.some(o => o !== c && codeUp(o) === codeUp(c))) put(c);   // a typed code keeps its place; the automatic one moves
+  for (const c of all) {
+    const own = ownCode(c), reset = c.querySelector('.codeReset');
+    c.querySelector('.codeMode').textContent = own ? 'your own' : 'automatic'; reset.hidden = !own;
+    reset.setAttribute('aria-label', `Reset the short code for ${nameOf(c) || 'this unit'} to the automatic one`);
+    c.querySelector('.codeHint').textContent = own ? 'Renaming the unit keeps this code. Reset makes it from the name again.' : codeUp(c) ? 'Made from the name. Type here to set your own.' : 'Enter a name and the code fills in.';
+  }
+}
+// The location code works the same way: Local UPS -> local, Main Building -> main_building
+function locationCode(name) {
+  if (!name.trim()) return '';
+  const w = nameWords(name.toLowerCase()), rest = w.filter(x => x !== 'ups');
+  const s = (rest.length ? rest : w).join('_').slice(0, 16).replace(/_+$/, '') || 'site';
+  return s === 'all' ? 'all_1' : s;
+}
+function drawLocation(leaving) {
+  const i = $('locationCode'), own = !!i.dataset.own && !!i.value.trim();
+  if (!own && (leaving || i.value.trim() || document.activeElement !== i)) { i.value = locationCode($('locationName').value); if (i.value) unmark(i); }
+  $('locationCodeMode').textContent = own ? 'your own' : 'automatic'; $('locationCodeReset').hidden = !own;
+  $('locationCodeHint').textContent = `${own ? 'Renaming the location keeps this code. Reset makes it from the name again.' : i.value ? 'Made from the name. Type here to set your own.' : 'Enter a name and the code fills in.'} It isn't part of the NUT IDs.`;
+}
+$('locationName').addEventListener('input', () => drawLocation());
+$('locationCode').addEventListener('input', () => { if ($('locationCode').value.trim()) $('locationCode').dataset.own = '1'; else delete $('locationCode').dataset.own; drawLocation(); });
+$('locationCode').addEventListener('blur', () => { if (!$('locationCode').value.trim()) drawLocation(true); });
+$('locationCodeReset').onclick = () => { delete $('locationCode').dataset.own; unmark($('locationCode')); drawLocation(true); $('locationCode').focus(); };
+
+function titles() {
+  const all = cards();
+  drawCodes();
+  all.forEach((c, i) => {
+    const t = fld(c, 'name').value.trim() || `Unit ${i + 1}`;
+    c.querySelector('.unithead b').textContent = t; c.setAttribute('aria-label', t); c.querySelector('.verify').setAttribute('aria-label', `Connection check for ${t}`);
+    c.querySelector('.remove').hidden = all.length === 1 && !lookup; c.querySelector('.remove').setAttribute('aria-label', `Remove ${t}`);
+  });
+  drawFound(); drawGroups(); drawAdapters();
+}
+function fillFrom(devices) {
+  clearScanned();
+  for (const c of cards()) {             // values an earlier file filled in don't outlive it
+    const old = c.filled, key = fld(c, 'device_key'), ble = fld(c, 'ble_address'); c.filled = null;
+    if (!old || hex12(key.value) !== old.device_key || devices.some(d => d.device_key === old.device_key)) continue;
+    key.value = ''; if (ble.value === old.ble_address) ble.value = '';
+    for (const k of ['name', 'model']) if (old[k] && fld(c, k).value === old[k]) fld(c, k).value = '';
+  }
+  for (const d of devices) {
+    const card = cards().find(c => hex12(fld(c, 'device_key').value) === d.device_key)
+      || cards().find(c => !fld(c, 'device_key').value.trim()) || addUnit();
+    const key = fld(card, 'device_key'), ble = fld(card, 'ble_address');
+    key.value = d.device_key; unmark(key); card.filled = { device_key: d.device_key, ble_address: d.ble_address };
+    if (!ble.value.trim() && d.ble_address) { ble.value = d.ble_address; unmark(ble); }
+  }
+  titles();
+}
+function drawMethod() {
+  const cloud = method() === 'cloud';
+  $('importBox').hidden = cloud; $('cloudBox').hidden = !cloud;
+  document.querySelectorAll('.bleOpt').forEach(x => { x.textContent = cloud ? '' : 'optional'; });
+  drawFound(); drawAdapters();
+}
+document.querySelectorAll('[name=method]').forEach(r => { r.onchange = () => {
+  if (method() === 'cloud') dropImport(); else { $('cloudPw').value = ''; dropLookup(); }
+  unmarkAll($('setupForm')); drawMethod();
+}; });
+$('addUnit').onclick = () => fld(addUnit(), 'name').focus();
+
+// ---- find units: one lookup with the Pecron account. Ticking a listed unit adds its card; a card's device key decides what is ticked.
+const FILLS = ['name', 'model'];
+const listed = card => lookup?.devices.find(d => d.device_key === hex12(fld(card, 'device_key').value));
+const sameAccount = a => method() === 'cloud' && $('email').value.trim() === a.email && $('region').value === a.region;
+const clock = t => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const plain = (v, max) => typeof v === 'string' ? v.replace(/\p{C}/gu, '').trim().slice(0, max) : '';
+function findState(text, bad) { $('findState').className = bad ? 'wide err' : 'wide'; $('findState').textContent = text; }
+function drawSave() {
+  $('setupGo').disabled = finding || !!scanning || !!verifying || adapting || !!guide || busy;
+  $('saveNote').hidden = !guide && !verifying;
+  $('saveNote').textContent = guide ? `To save, finish or cancel identifying the adapter for ${cardName(guide.card)}.` : verifying ? 'You can save when the connection check finishes.' : '';
+  drawVerify();
+}
+function drawFind() {
+  const b = $('findUnits');
+  b.textContent = finding ? 'Finding units…' : lookup ? 'Find units again' : 'Sign in and find units';
+  b.classList.toggle('primary', !lookup); b.disabled = finding || !!scanning || !!verifying; drawSave();
+  $('scan').disabled = finding || !!scanning || !!verifying; $('scan').textContent = scanning ? 'Scanning…' : lookup?.scanned ? 'Scan again' : 'Scan nearby';
+  $('found').setAttribute('aria-busy', finding);
+}
+function untouched(card) {               // nothing in it that the admin typed
+  return [...card.querySelectorAll('[data-k]')].every(i => !i.value.trim() || (i.dataset.k === 'id' && !ownCode(card)) || i.value === card.filled?.[i.dataset.k]);
+}
+function fillCard(card, d) {             // only empty fields and values we filled in before
+  const old = card.filled || {}, now = { device_key: d.device_key, ble_address: old.ble_address || '', scanned: old.scanned || '' };
+  fld(card, 'device_key').value = d.device_key; unmark(fld(card, 'device_key'));
+  for (const k of FILLS) {
+    const i = fld(card, k), ours = !i.value.trim() || i.value === old[k];
+    if (ours && d[k]) { i.value = d[k]; unmark(i); }
+    now[k] = ours ? i.value : '';
+  }
+  card.filled = now; fillAddress(card, d);
+}
+function clearScanned() {                // a suggested address lasts only as long as the list it was found for
+  for (const c of [...cards(), ...unticked.values()]) {
+    const f = c.filled, i = fld(c, 'ble_address'); if (!f?.scanned) continue;
+    if (i.value === f.ble_address) i.value = '';
+    f.ble_address = f.scanned = '';
+  }
+}
+function fillAddress(card, d) {          // f.scanned: the device key a scan filled this address in for
+  const i = fld(card, 'ble_address'), f = card.filled ||= {}, same = !!f.ble_address && i.value === f.ble_address;
+  if (!i.value.trim() || (same && (f.scanned || d.match === 'provided'))) {
+    i.value = f.ble_address = d.ble_address; f.scanned = d.match === 'nearby' ? d.device_key : ''; if (i.value) unmark(i);
+  } else if (!same) f.ble_address = f.scanned = '';
+}
+function pick(d, on) {
+  unmarkAll($('found'));
+  if (on) {
+    const keyless = cards().filter(c => !fld(c, 'device_key').value.trim());
+    let card = unticked.get(d.device_key);
+    if (card) $('units').append(card);
+    else card = keyless.find(c => d.ble_address && fld(c, 'ble_address').value.trim().toUpperCase() === d.ble_address)
+      || (lookup.devices.length === 1 && keyless.length === 1 && !keyless[0].filled ? keyless[0] : addUnit());   // one card, one unit: no doubt which is meant
+    unticked.delete(d.device_key); fillCard(card, d);
+  } else for (const c of cards()) if (listed(c) === d) { unticked.set(d.device_key, c); c.remove(); }
+  titles();
+}
+function drawFound() {
+  drawVerify();                          // first: the rows show only a check that still counts
+  const on = new Set(cards().map(listed));
+  lookup?.devices.forEach(d => { $(`pick-${d.device_key}`).checked = on.has(d); });
+  $('scanBox').hidden = !lookup?.devices.some(d => d.match !== 'provided');
+  lookup?.devices.forEach(d => { $(`pick-${d.device_key}`).closest('.pick').querySelector('.ble').replaceWith(bleStatus(d)); });
+  $('found').hidden = !lookup; $('addUnit').hidden = !!lookup; $('noUnits').hidden = !lookup || cards().length > 0;
+  for (const c of cards()) {
+    const d = listed(c), verified = c.check?.state === 'verified';
+    c.querySelector('.bleHint').classList.toggle('suggested', !verified && method() === 'cloud' && !!d && c.filled?.scanned === d.device_key);
+    c.querySelector('.bleHint').textContent = verified ? 'This unit answered at this address.' : method() !== 'cloud' ? 'Leave blank to use the address in the file.'
+      : d && c.filled?.scanned === d.device_key ? 'Suggested by the nearby scan, which only compares the end of the device key. Check that it belongs to this unit.'
+      : d && !d.ble_address ? "Pecron didn't give an address for this unit. Enter it here, as six pairs separated by colons." : 'Six pairs separated by colons.';
+  }
+}
+function bleResult(d) {                  // [state, icon, status, address, note]. A nearby match is only ever a suggestion
+  const card = cards().find(c => listed(c) === d), typed = card ? fld(card, 'ble_address').value.trim().toUpperCase() : '';
+  const enter = card ? 'Enter the Bluetooth address below.' : 'To use this unit, tick it and enter its Bluetooth address below.';
+  const blank = card && !typed ? ' The address field below is blank.' : '';
+  const check = card?.check;             // always about the address in the field, never about one that was only suggested
+  if (check) return {
+    checking: ['checking', '…', 'Checking connection…', check.id.ble, ''],
+    verified: ['verified', '✓', 'Verified', check.id.ble, check.id.ble === d.ble_address ? 'The unit answered at this address.' : 'The unit answered at the address you entered below.'],
+    failed: ['failed', '!', "Couldn't verify", check.id.ble, 'See the connection check for this unit below.'],
+  }[check.state];
+  if (typed && typed !== d.ble_address) return ['typed', '↓', 'Using the address entered below', MAC.test(typed) ? typed : '', ''];
+  if (scanning && d.match !== 'provided') return ['scanning', '…', 'Scanning…', d.ble_address, d.ble_address ? 'This address is from the last scan.' : ''];
+  const old = lookup.stale ? 'From an earlier scan. The latest scan failed. ' : '';
+  return {
+    provided: ['provided', '↓', 'Address from Pecron', d.ble_address, blank.trim()],
+    nearby: ['nearby', '≈', lookup.stale ? 'Earlier nearby match, please check' : 'Nearby match, please check', d.ble_address, `${old}Only the end of the device key was compared. ${card && typed ? 'To check that this address belongs to this unit, use Verify connection below.' : 'Check that this address belongs to this unit.'}${blank}`],
+    ambiguous: ['ambiguous', '?', 'No clear match nearby', '', old + enter],
+    missing: ['missing', '×', 'Not found nearby', '', `${old}Check that the unit is on and close to the Pi, then scan again. ${card ? 'Or enter' : 'Or tick it and enter'} the Bluetooth address below.`],
+  }[d.match] || ['none', '–', 'No Bluetooth address yet', '', `Scan nearby to look for it. ${card ? 'Or enter' : 'Or tick the unit and enter'} the address below.`];
+}
+function bleStatus(d) {
+  const [state, ...parts] = bleResult(d), box = document.createElement('span');
+  box.className = 'ble'; box.dataset.state = state;
+  ['bleIcon', 'bleTag', 'bleAddr', 'bleNote'].forEach((name, i) => {
+    if (!parts[i]) return;
+    const x = document.createElement('span'); x.className = name; x.textContent = parts[i];
+    if (!i) x.setAttribute('aria-hidden', 'true');
+    box.append(x, ' ');                  // the space keeps the parts apart when read out
+  });
+  return box;
+}
+function showLookup(found) {
+  clearScanned(); lookup = found;
+  $('scanState').className = $('scanState').textContent = '';
+  for (const c of cards()) { const d = listed(c); if (d) fillCard(c, d); else if (untouched(c)) c.remove(); }
+  for (const k of unticked.keys()) if (!found.devices.some(d => d.device_key === k)) unticked.delete(k);
+  unmarkAll($('found'));
+  $('foundList').replaceChildren(...found.devices.map(d => {
+    const el = (tag, text) => { const x = document.createElement(tag); x.textContent = text; return x; };   // names come from outside: text only
+    const row = document.createElement('label'), box = document.createElement('input'), who = document.createElement('span'), ids = document.createElement('span');
+    row.className = 'pick'; box.type = 'checkbox'; box.id = `pick-${d.device_key}`; box.dataset.found = d.device_key;
+    box.onchange = () => pick(d, box.checked);
+    who.append(el('bdi', d.name || `Unit · …${d.device_key.slice(-4)}`), el('span', d.model || 'Model not given'));
+    ids.append(el('span', `Device key ${d.device_key}`));
+    row.append(box, who, ids, Object.assign(el('span', ''), { className: 'ble' })); return row;
+  }));
+  const n = found.skipped;
+  $('foundNote').textContent = `${n ? `${n === 1 ? '1 other record on this account was' : `${n} other records on this account were`} left out because the details weren't usable. ` : ''}Save by ${clock(found.until)}. After that, you'll need to find units again.`;
+  titles(); drawMethod();
+  for (const c of cards()) if (fld(c, 'device_key').value.trim() && !listed(c)) mark(fld(c, 'device_key'), NOT_LISTED);
+  clearTimeout(lookupTimer); lookupTimer = setTimeout(() => finding || liveLookup(), Math.max(0, found.until - Date.now()) + 50);
+}
+const NOT_LISTED = "This unit isn't in the list from Pecron. Remove it, or tick the unit you want.";
+function dropLookup(text = '', bad) {    // the cards stay; a reply still on its way is ignored
+  findNo++; finding = false; scanning = null; lookup = null; clearScanned(); clearTimeout(lookupTimer); $('foundList').replaceChildren(); unmarkAll($('found'));
+  if (!cards().length) addUnit();
+  titles(); drawFind(); findState(text, bad);
+}
+function liveLookup() {                  // the list, only while it still belongs to this account and hasn't expired
+  if (!lookup) return null;
+  if (!sameAccount(lookup)) dropLookup(CHANGED);
+  else if (Date.now() >= lookup.until) dropLookup('The unit list expired. Your unit details below are kept, except addresses suggested by a scan. Enter your Pecron password and find units again, then scan again if you need to.', true);
+  return lookup;
+}
+const CHANGED = 'The account or region changed. Find units again.';
+for (const type of ['input', 'change']) for (const id of ['email', 'region']) $(id).addEventListener(type, () => {
+  if (finding || (lookup && !sameAccount(lookup))) dropLookup(CHANGED);
+});
+function readFound(d, asked, sent) {     // check the reply before any of it reaches the page
+  const seen = new Set(), devices = [];
+  for (const x of d.devices) {
+    const key = hex12(plain(x?.device_key, 40)), ble = plain(x?.ble_address, 40).toUpperCase();
+    if (!/^[0-9A-F]{12}$/.test(key) || seen.has(key)) throw Error();
+    seen.add(key); devices.push({ device_key: key, ble_address: MAC.test(ble) ? ble : '', match: MAC.test(ble) ? 'provided' : '', name: plain(x.name, 64), model: plain(x.model, 64) });
+  }
+  if (devices.length && !(typeof d.lookup === 'string' && d.lookup && d.expires_in > 0)) throw Error();
+  return { ...asked, id: d.lookup, devices, until: sent + d.expires_in * 1000, skipped: Number.isInteger(d.skipped) && d.skipped > 0 ? d.skipped : 0 };
+}
+async function findUnits() {
+  if (busy || finding || scanning || verifying) return;
+  const email = $('email'), pw = $('cloudPw'), asked = { email: email.value.trim(), region: $('region').value };
+  unmark(email); unmark(pw); findState('');
+  if (!/^[^\s@]+@[^\s@]+$/.test(asked.email)) mark(email, 'Enter the email for your Pecron account.');
+  if (!pw.value) mark(pw, 'Enter your Pecron account password.');
+  if ($('cloudBox').querySelector('#email[aria-invalid], #cloudPw[aria-invalid]')) return focusFirst($('cloudBox'));
+  const body = { ...asked, password: pw.value }, mine = ++findNo, sent = Date.now();
+  pw.value = ''; finding = true; drawFind(); findState('Asking Pecron for the units on this account. This can take a minute.');
+  let res, found; asking++;
+  try { res = await answer(await post('/api/setup/devices', body)); }
+  catch (x) { res = { error: "The Pi didn't answer." }; }
+  asking--; drawVerify();
+  body.password = '';
+  if (mine !== findNo) return;           // the account, region or method changed while waiting
+  if (!sameAccount(asked)) return dropLookup(CHANGED);
+  finding = false;
+  if (res?.ok) try { found = readFound(res.data, asked, sent); } catch (x) { res = { error: "The unit list from the Pi couldn't be read." }; }
+  if (found?.devices.length) {
+    showLookup(found);
+    findState(`${found.devices.length === 1 ? '1 unit' : `${found.devices.length} units`} found. Choose below.`);
+  } else if (found) {
+    const n = found.skipped;
+    dropLookup(`No units found on this account in ${$('region').selectedOptions[0].text}. ${n ? `${n === 1 ? '1 record was' : `${n} records were`} left out because the details weren't usable. ` : ''}Check the account and region, or type the unit's details below. Enter your password again either way.`);
+  } else if (res) { const kept = liveLookup(); findState(`${res.error} ${kept ? 'The list below is from your last search. ' : ''}Enter your password again to retry.`, true); }
+  drawFind();
+  if (document.activeElement === document.body) (found?.devices.length ? $('foundList').querySelector('input') : pw).focus();   // the button had focus and was disabled
+}
+$('findUnits').onclick = findUnits;
+
+// ---- scan nearby: suggests addresses for the units in the list
+function scanState(text, bad) { $('scanState').className = bad ? 'err' : ''; $('scanState').textContent = text; }
+function readScan(d, devices) {          // every listed unit gets a result; one address never goes to two units
+  const got = new Map(), uses = new Map();
+  const use = a => uses.set(a, (uses.get(a) || 0) + 1);
+  for (const x of d.devices) {
+    const key = hex12(plain(x?.device_key, 40)), ble = plain(x?.ble_address, 40).toUpperCase(), match = x?.match;
+    if (got.has(key) || !devices.some(u => u.device_key === key) || !['nearby', 'ambiguous', 'missing', 'provided'].includes(match)) throw Error();
+    const has = match === 'nearby' || match === 'provided';
+    if (has && !MAC.test(ble)) throw Error();
+    got.set(key, { match, ble_address: has ? ble : '' });
+  }
+  const all = devices.map(u => u.match === 'provided' ? { match: u.match, ble_address: u.ble_address } : got.get(u.device_key) || { match: 'missing', ble_address: '' });
+  all.forEach(x => x.ble_address && use(x.ble_address));
+  return all.map(x => x.match === 'nearby' && uses.get(x.ble_address) > 1 ? { match: 'ambiguous', ble_address: '' } : x);
+}
+async function scanNearby() {
+  if (busy || finding || scanning || verifying) return;
+  const list = liveLookup(); if (!list) return;
+  const mine = scanning = {};
+  for (const c of cards()) c.check = null;   // a new scan starts over
+  drawFound(); drawFind(); scanState('Looking for nearby units. This takes about 10\u00a0seconds.');
+  let res, found; asking++;
+  try { res = await answer(await post('/api/setup/scan', { lookup: list.id })); }
+  catch (x) { res = { error: "The Pi didn't answer." }; }
+  asking--; drawVerify();
+  if (mine !== scanning || liveLookup() !== list) return;   // the list, account or method changed while waiting
+  scanning = null;
+  if (res?.ok) try { found = readScan(res.data, list.devices); } catch (x) { res = { error: "The scan result from the Pi couldn't be read." }; }
+  if (found) {
+    list.scanned = true; list.stale = false;
+    list.devices.forEach((d, i) => {
+      Object.assign(d, found[i]);
+      for (const c of new Set([...cards(), ...unticked.values()])) if (listed(c) === d) fillAddress(c, d);
+    });
+    const n = m => found.filter(x => x.match === m).length, near = n('nearby'), vague = n('ambiguous'), none = n('missing');
+    scanState([near && `${near} matched nearby.`, vague && `${vague} without a clear match.`, none && `${none} not found.`,
+      near ? 'A match only compares the end of the device key, so check each address before you save.' : (vague || none) && 'Scan again, or enter the addresses below.'].filter(Boolean).join(' '));
+  } else if (res) {
+    list.stale = !!list.scanned;         // the rows keep what an earlier scan found, and say so
+    scanState(`${res.error} No addresses were changed. ${list.stale ? 'The results below are from an earlier scan. ' : ''}Scan again, or enter the addresses below.`, true);
+  }
+  drawFound(); drawFind();
+  if (document.activeElement === document.body) $('scan').focus();   // it was disabled while scanning
+}
+$('scan').onclick = scanNearby;
+for (const id of ['email', 'cloudPw']) $(id).addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); findUnits(); } });
+$('typeUnits').onclick = () => { dropLookup("Type each unit's details below. Enter your Pecron password again before you save."); $('cloudPw').focus(); };
+
+// ---- verify connection: one read of one unit, only when the admin asks. Saving never needs it.
+// card.check: { state: checking | verified | failed, id, … }. It counts only for the exact device key, address and list or file it was made with.
+const VERIFY_WAIT = 90000;               // the Pi allows 30 seconds for Bluetooth, plus the key lookup
+function checkId(card) {
+  const cloud = method() === 'cloud', source = cloud ? lookup : imported, key = savedKey(card);
+  const device = (cloud ? source?.devices : source)?.find(d => d.device_key === key);
+  return { cloud, source, key, device, ble: fld(card, 'ble_address').value.trim().toUpperCase() || (!cloud && device?.ble_address) || '' };
+}
+const sameCheck = (a, b) => a.source === b.source && a.key === b.key && a.ble === b.ble;
+function verifyNeeds({ cloud, source, key, device, ble }) {   // what is still missing, if anything
+  if (!source) return cloud ? 'To verify, sign in and find units above first.' : 'To verify, choose a configuration file above first.';
+  if (!key) return 'To verify, enter the device key first.';
+  if (!device) return cloud ? "This unit isn't in the list from Pecron, so it can't be verified." : "This device isn't in the file you chose, so it can't be verified.";
+  if (!cloud && !LOCAL_KEY.test(device.auth_key)) return "The file's local key for this device isn't valid, so it can't be verified.";
+  if (!ble) return `To verify, enter the Bluetooth address first${cloud && device.match !== 'provided' ? ', or scan nearby' : ''}.`;
+  return MAC.test(ble) ? '' : 'To verify, enter the Bluetooth address as six pairs separated by colons.';
+}
+function drawVerify() {
+  for (const c of unticked.values()) c.check = null;
+  for (const c of cards()) if (c.check && !sameCheck(c.check.id, checkId(c))) c.check = null;
+  if (verifying && verifying.card.check !== verifying.check) verifying.dropped = true;   // changed since it started, even if changed back
+  if (verifying && !cards().includes(verifying.card)) verifying.dropped = true;
+  for (const card of cards()) {
+    const box = card.querySelector('.verify'), b = box.querySelector('.verifyGo'), out = box.querySelector('.verifyState'), check = card.check, state = check?.state || 'idle';
+    const needs = verifyNeeds(checkId(card)), waiting = verifying && state !== 'checking';
+    box.dataset.state = state; box.setAttribute('aria-busy', state === 'checking');
+    b.textContent = state === 'checking' ? 'Checking…' : check ? 'Verify again' : 'Verify connection';
+    b.setAttribute('aria-label', `${b.textContent} for ${cardName(card)}`);
+    b.classList.toggle('primary', state !== 'verified');
+    b.disabled = !!needs || !!verifying || finding || !!scanning || !!asking || adapting;
+    const hint = waiting ? (verifying.dropped && verifying.card === card ? "The details changed, so the result of the check that's running won't be used. Verify again when it finishes." : 'Another connection check is running. The Pi checks one unit at a time.')
+      : state === 'checking' ? 'This can take up to a minute. Keep the unit on.'
+      : needs ? `${needs} Verifying is optional.`
+      : scanning || finding || asking ? 'Available when the search finishes.'
+      : state === 'verified' ? 'This is one reading and it won\'t update here.'
+      : state === 'failed' ? 'You can still save without verifying.'
+      : "Optional. Reads this unit once over Bluetooth to check its address and key. Doesn't change anything on the unit.";
+    const line = box.querySelector('.verifyHint'); if (line.textContent !== hint) line.textContent = hint;
+    if (out.shown === check) continue;   // so a redraw isn't read out again
+    out.shown = check; out.replaceChildren(...(check ? verifyResult(check) : []));
+  }
+}
+function verifyResult(check) {
+  const el = (tag, ...kids) => { const x = document.createElement(tag); x.append(...kids); return x; };   // the Pi's messages are text only
+  const head = (icon, text) => { const i = el('span', icon); i.setAttribute('aria-hidden', 'true'); return el('b', i, text); };
+  const { ble } = check.id;
+  if (check.state === 'checking') return [head('…', 'Checking connection…'), el('p', `Connecting to ${ble} with this unit's key.`)];
+  if (check.state === 'failed') return [head('!', "Couldn't verify"), el('p', check.error),
+    el('p', `If the unit didn't answer, check that it's on and close to the Pi, that the Pecron app is closed on your phone, and that ${ble} is its address. Then verify again.`)];
+  const r = check.read, watts = w => `${Math.round(w).toLocaleString()}\u00a0W`, facts = el('dl'); facts.className = 'verifyFacts';
+  const fact = (key, name, value, note) => { const dd = el('dd', value, ...(note ? [el('small', note)] : [])); dd.dataset.v = key; facts.append(el('div', el('dt', name), dd)); };
+  fact('battery', 'Battery', r.battery_pct === null ? 'Not reported' : `${Math.round(r.battery_pct)}\u00a0%`, r.battery_pct === null ? '' : 'reported by the unit');
+  fact('ac', 'AC output', r.ac_conflict ? '⚠ Conflict' : r.ac_on ? 'On' : 'Off', r.ac_conflict ? 'not confirmed' : '');
+  fact('input', 'Input', watts(r.input_w));
+  fact('load', 'AC load', r.load_w === null ? 'Not reported' : watts(r.load_w));
+  return [head('✓', 'Verified'), el('p', `The unit answered at ${ble} at ${clock(check.at)}.`), facts,
+    ...(r.ac_conflict ? [Object.assign(el('p', el('b', 'The AC readings conflict.'), " The switch reads off, but output is detected, so the AC state isn't confirmed. The connection itself works, and you can still save."), { className: 'verifyClash' })] : [])];
+}
+function readVerified(d) {               // check the reply before calling anything verified
+  const watts = w => Number.isFinite(w) && w >= 0;
+  const { battery_pct, ac_on, input_w, load_w } = d, ac_conflict = d.ac_conflict === true;   // switch off but output measured: no on or off
+  if (d.verified !== true || (ac_conflict ? ac_on !== null : typeof ac_on !== 'boolean') || !watts(input_w) || !(load_w === null || watts(load_w))
+    || !(battery_pct === null || (watts(battery_pct) && battery_pct <= 100))) throw Error();
+  return { battery_pct, ac_on, ac_conflict, input_w, load_w };
+}
+async function verifyUnit(card) {
+  if (busy || finding || scanning || verifying || asking || adapting) return;
+  if (method() === 'cloud') liveLookup();   // may have expired
+  const id = checkId(card); if (!cards().includes(card) || verifyNeeds(id)) return drawFound();
+  const controller = new AbortController();
+  const check = card.check = { state: 'checking', id }, run = verifying = { card, check, controller, dropped: false };
+  drawFound(); drawFind(); drawAdapters();   // the Pi does one of these at a time
+  const enrollment = id.cloud ? { method: 'cloud', lookup: id.source.id }
+    : { method: 'import', devices: [{ device_key: id.key, auth_key: id.device.auth_key, ble_address: id.ble }] };
+  let res, read;
+  const timer = setTimeout(() => controller.abort(), VERIFY_WAIT);
+  try {
+    const r = await post('/api/setup/verify', { device_key: id.key, ble_address: id.ble, enrollment }, controller.signal);
+    res = await answer(r, controller.signal);
+  } catch (x) { res = { error: "The Pi didn't answer." }; }
+  finally { clearTimeout(timer); }
+  if (id.cloud && lookup === id.source) liveLookup();
+  drawVerify();                          // drops the check if anything it was about has changed
+  verifying = null;
+  if (!run.dropped) {
+    if (res?.ok) try { read = readVerified(res.data); } catch (x) { res = { error: "The result from the Pi couldn't be read." }; }
+    card.check = read ? { state: 'verified', id, read, at: Date.now() } : res ? { state: 'failed', id, error: res.error } : null;
+  }
+  drawFound(); drawFind(); drawAdapters();
+  if (document.activeElement === document.body && cards().includes(card)) card.querySelector('.verifyGo').focus();   // it was disabled while checking
+}
+
+// ---- RS485 adapters: one search refreshes the choices of every unit. Nothing is chosen for the admin.
+const SOCKET = /^\/dev\/serial\/by-path\/(?!\.{1,2}$)[\w.:+@-]+$/;
+const portName = p => portNames.get(p) || p.split('/').pop();
+const cardName = c => c.querySelector('.unithead b').textContent;
+const holder = (port, but) => cards().find(c => c !== but && fld(c, 'rs485_port').value === port);
+const adapterKey = a => a.socket || a.port;   // the USB port it's plugged into, since a name can change when an identical adapter is connected
+const usbName = socket => { const m = socket.match(/usb(?:v\d)?-\d+:([\d.]+):/); return m ? `USB ${m[1]}` : 'its USB port'; };
+function readAdapters(d) {               // check the reply before any of it reaches the page
+  const seen = new Set(), names = new Map();
+  const list = d.adapters.map(x => {
+    const socket = x?.socket || (x?.by_port === true ? x.port : '');
+    if (typeof x?.port !== 'string' || !PORT.test(x.port) || seen.has(`port ${x.port}`)) throw Error();
+    if (socket && (typeof socket !== 'string' || !SOCKET.test(socket) || seen.has(`socket ${socket}`))) throw Error();
+    seen.add(`port ${x.port}`).add(`socket ${socket || x.port}`);
+    const a = { port: x.port, label: plain(x.label, 640) || x.port.split('/').pop(), by_port: x.by_port === true, socket };
+    names.set(a.label, (names.get(a.label) || 0) + 1); return a;
+  });
+  for (const a of list) if (names.get(a.label) > 1) a.label += ` (${a.port.split('/').pop()})`;   // never two choices that read the same
+  return list;
+}
+// card.bound: the choice, the USB port it was in and the device key it was made for
+function changedAdapter(card) {          // the adapter to confirm again: same USB port under a new name, or same name in another USB port
+  const port = fld(card, 'rs485_port').value, was = card.bound?.port === port ? card.bound.socket : '';
+  if (!port || !was || !adapters) return null;
+  const now = adapters.find(a => a.port === port);
+  if (now) return now.socket && now.socket !== was ? now : null;
+  return adapters.find(a => a.by_port && a.socket === was && !port.includes('/by-path/') && !holder(a.port, card)) || null;
+}
+function adapterProblem(card) {
+  const port = fld(card, 'rs485_port').value; if (!port) return '';
+  const name = portName(port), changed = changedAdapter(card), first = holder(port);   // the unit higher up keeps a shared adapter
+  if (first && first !== card) return `${cardName(first)} already uses this adapter. Choose another option.`;
+  if (changed) return changed.port === port ? `${name} is now in a different USB port. Confirm that it's still the adapter for this unit.`
+    : `${name} is now listed by USB port. This happens when an identical adapter is connected. Confirm that it's still the adapter for this unit.`;
+  if (adapters?.some(a => a.port === port)) return '';
+  if (port.includes('/by-path/')) return `${name} wasn't found. Connect it to the same USB port, along with any identical adapter, then click Autofind. Or choose another option.`;
+  const was = card.bound?.port === port && card.bound.socket ? ` It was last in ${usbName(card.bound.socket)}.` : '';
+  if (adapters?.some(a => a.by_port)) return `${name} wasn't found.${was} If you connected an identical adapter, keep both connected and choose both again using their USB port labels. If you can't tell which is which, choose Bluetooth only.`;
+  return `${name} wasn't found.${was} Reconnect it and click Autofind, or choose another option.`;
+}
+function useAdapter(card, a) {           // only ever called from a button that names the unit
+  fld(card, 'rs485_port').value = a.port; card.bound = { port: a.port, socket: a.socket, key: savedKey(card) };
+  drawAdapters();
+  const next = cards().find(changedAdapter);   // the other half of an identical pair still needs its own confirmation
+  (next ? next.querySelector('.confirmAdapter') : fld(card, 'rs485_port')).focus();
+}
+function drawAdapters() {
+  checkGuide(); drawSave();
+  for (const card of cards()) {          // a choice made for one device never moves to another; first, so the adapter is free for every card
+    const key = savedKey(card), b = card.bound; if (!b || !key) continue;   // half-typed keys can't be saved, so they wait
+    if (b.key && b.key !== key) { fld(card, 'rs485_port').value = ''; card.bound = null; } else b.key = key;
+  }
+  for (const card of cards()) {
+    const select = fld(card, 'rs485_port'), port = select.value, list = adapters || [], now = list.find(a => a.port === port);
+    if (!port) card.bound = null; else if (now && card.bound?.port !== port) card.bound = { port, socket: now.socket, key: savedKey(card) };
+    const option = a => {                // labels come from the USB devices: text only
+      const owner = holder(a.port), by = owner !== card && owner;
+      const o = new Option(by ? `${a.label} (used by ${cardName(by)})` : a.label, a.port, false, a.port === port);
+      o.disabled = !!by && a.port !== port; return o;
+    };
+    const group = (title, items) => { if (!items.length) return []; const g = document.createElement('optgroup'); g.label = title; g.append(...items.map(option)); return [g]; };
+    const isNew = a => fresh.has(adapterKey(a));
+    select.replaceChildren(new Option('Bluetooth only', '', false, !port),
+      ...(port && !now ? [new Option(`${portName(port)} (not found)`, port, false, true)] : []),
+      ...(fresh.size ? [...group('New in the list', list.filter(isNew)), ...group('Listed before', list.filter(a => !isNew(a)))] : list.map(option)));
+
+    // while one unit is being identified, adapters are unplugged on purpose: other choices, warnings and offers wait
+    const changed = guide || adapting ? null : changedAdapter(card), box = card.querySelector('.adOffer');
+    box.hidden = !changed;
+    if (changed) {
+      const name = document.createElement('bdi'); name.textContent = changed.label;
+      box.firstElementChild.replaceChildren(changed.port === port ? `Now in ${usbName(changed.socket)}: ` : 'Same USB port, new name: ', name);
+      box.lastElementChild.textContent = `Confirm for ${cardName(card)}`;
+    }
+    const button = card.querySelector('.autofind'), identify = card.querySelector('.identify'), state = card.querySelector('.adState'), here = guide?.card === card;
+    select.disabled = !!guide; button.disabled = identify.disabled = adapting || !!guide || !!verifying; identify.hidden = here;
+    button.textContent = adapting ? 'Searching…' : 'Autofind'; button.setAttribute('aria-label', `${button.textContent} RS485 adapters for ${cardName(card)}`);
+    identify.setAttribute('aria-label', `Identify the adapter for ${cardName(card)} by plugging it in`);
+    const n = list.length, found = n === 1 ? '1 adapter found.' : `${n} adapters found.`;
+    state.hidden = here; state.className = !adapting && adapterError ? 'adState err' : 'adState';
+    const text = adapting ? 'Looking for adapters…' : adapterError ? `${adapterError} ${adapters ? 'The choices are from the last search.' : 'You can still use Bluetooth only.'}`
+      : !adapters ? '' : !n ? 'No adapters found. Plug the adapter into the Pi and click Autofind again, or use Bluetooth only.'
+      : port ? found : list.every(a => holder(a.port)) ? `${found} ${n === 1 ? "It's used by another unit." : 'All are used by other units.'}`
+      : `${found} Choose the one wired to this unit. Not sure? Identify it by plugging it in.`;
+    if (state.textContent !== text) state.textContent = text;
+    card.querySelector('.adHint').textContent = now?.by_port ? "Keep this adapter in the same USB port. If you move it, you'll need to choose it again. Autofind doesn't check that it's wired to a Pecron unit."
+      : list.length ? "Autofind lists USB serial adapters. It doesn't check that they're wired to a Pecron unit."
+      : 'Adds readings for each cell and pack. Each unit needs its own adapter.';
+    const problem = guide ? '' : adapterProblem(card);
+    if (problem) mark(select, problem); else unmark(select);
+    select.setAttribute('aria-describedby', [problem && `${select.id}-msg`, state.id].filter(Boolean).join(' '));
+    drawGuide(card, here);
+  }
+}
+async function searchAdapters(card) {    // the new list, or null with adapterError set
+  for (const c of cards()) c.querySelector('.adState').setAttribute('aria-live', c === card ? 'polite' : 'off');   // every card shows the result; only this one is read out
+  adapting = true; drawAdapters(); drawFind();
+  let res, found = null;
+  try { res = await answer(await post('/api/setup/adapters', {})); }
+  catch (x) { res = { error: "The Pi didn't answer." }; }
+  if (res?.ok) try { found = readAdapters(res.data); } catch (x) { res = { error: "The adapter list from the Pi couldn't be read." }; }
+  adapting = false; adapterError = found ? '' : res?.error || '';
+  if (found) {
+    const before = adapters?.map(adapterKey);
+    fresh = new Set(before ? found.map(adapterKey).filter(k => !before.includes(k)) : []);
+    adapters = found; for (const a of found) portNames.set(a.port, a.label);
+  }
+  return found;
+}
+async function autofind(card) {
+  if (busy || adapting || guide || verifying) return;
+  await searchAdapters(card);
+  drawAdapters(); drawFind();
+  if (document.activeElement === document.body && card.isConnected) card.querySelector('.autofind').focus();   // it was disabled while searching
+}
+
+// identify one adapter: list what's connected without it, then list again once it's plugged in
+const savedKey = card => /^[0-9A-F]{12}$/.test(unitKey(card)) ? unitKey(card) : '';
+const unitKey = card => hex12(fld(card, 'device_key').value);
+function checkGuide() { if (guide && (!cards().includes(guide.card) || unitKey(guide.card) !== guide.key)) guide = null; }   // its unit was removed or unticked, or the card is now for another device
+function startGuide(card) { guide = { card, key: unitKey(card), step: 'unplug', base: null, hit: null, note: '' }; drawAdapters(); card.querySelector('.guideNext').focus(); }
+function drawGuide(card, here) {
+  const box = card.querySelector('.adGuide'); box.hidden = !here; if (!here) return;
+  const g = guide, name = cardName(card), next = box.querySelector('.guideNext'), p = box.querySelector('p');
+  const others = g.step === 'found' ? cards().filter(c => c !== card && changedAdapter(c)).map(cardName) : [];
+  const [title, text, label] = {
+    unplug: ['Step 1 of 3: Unplug', `Unplug the adapter for ${name} from the Pi, if it's plugged in. Leave the adapters for other units connected.`, "It's unplugged"],
+    plug: ['Step 2 of 3: Plug in', `Plug the adapter for ${name} into the Pi. The Pi only sees the USB end, so check that the other end is wired to this unit.`, g.note ? 'Check again' : "It's plugged in"],
+    found: ['Step 3 of 3: Confirm', `New adapter: ${g.hit?.label}. Use it for ${name}?${others.length ? ` The adapter for ${others.join(' and ')} is now listed by USB port, so you'll confirm that next.` : ''}`, `Use for ${name}`],
+    stop: ["Couldn't identify the adapter", '', ''],
+  }[g.step];
+  box.setAttribute('aria-label', `Identify the adapter for ${name}`); box.querySelector('b').textContent = title;
+  const full = adapting ? 'Looking for adapters…' : g.note || text;
+  p.className = g.note && !adapting ? 'err' : ''; if (p.textContent !== full) p.textContent = full;
+  next.hidden = g.step === 'stop'; next.textContent = label; next.disabled = adapting || !!verifying;
+  box.querySelector('.guideRestart').hidden = g.step === 'unplug'; box.querySelector('.guideRestart').disabled = adapting;
+}
+async function guideNext() {
+  if (busy || adapting || verifying) return;
+  checkGuide(); const g = guide; if (!g) return drawAdapters();
+  if (g.step === 'found') { guide = null; return useAdapter(g.card, g.hit); }
+  g.note = '';
+  const found = await searchAdapters(g.card);
+  checkGuide();
+  if (guide === g) {                     // not cancelled, and still the same unit
+    if (!found) g.note = `${adapterError} Nothing was changed. Try again.`;
+    else if (g.step === 'unplug') { g.base = found.map(adapterKey); g.step = 'plug'; }
+    else checkPlugged(g, found);
+  }
+  drawAdapters(); drawFind();
+  if (guide === g && document.activeElement === document.body) g.card.querySelector(g.step === 'stop' ? '.guideRestart' : '.guideNext').focus();
+}
+function checkPlugged(g, found) {
+  const keys = found.map(adapterKey), added = found.filter(a => !g.base.includes(adapterKey(a))), gone = g.base.some(k => !keys.includes(k)), hit = added[0];
+  const owner = hit && cards().find(c => c !== g.card && fld(c, 'rs485_port').value && (fld(c, 'rs485_port').value === hit.port || (hit.socket && c.bound?.socket === hit.socket)));
+  const stop = text => { g.step = 'stop'; g.note = text; };
+  if (gone) stop('Another adapter was unplugged or moved in the meantime. Leave the other adapters where they are and start over.');
+  else if (!hit) g.note = "No new adapter found. Check that it's plugged into the Pi, wait a few seconds and check again. If it was already plugged in at step 1, start over.";
+  else if (added.length > 1) stop(`${added.length} new adapters found. Start over, and plug in only the one for this unit.`);
+  else if (owner) stop(`This adapter or its USB port is already chosen for ${cardName(owner)}. Leave the adapter for ${cardName(owner)} connected and start over, or change its choice first.`);
+  else { g.step = 'found'; g.hit = hit; }
+}
+
+// ---- NUT
+function reveal(on) { $('nutPw').type = on ? 'text' : 'password'; $('showPw').textContent = on ? 'Hide' : 'Show'; $('showPw').setAttribute('aria-pressed', on); }
+$('showPw').onclick = () => reveal($('nutPw').type === 'password');
+$('makePw').onclick = () => {
+  const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789-_';   // 59 characters
+  let s = '';
+  while (s.length < 24) for (const b of crypto.getRandomValues(new Uint8Array(32))) if (b < 236 && s.length < 24) s += abc[b % 59];
+  $('nutPw').value = s; unmark($('nutPw')); reveal(true);
+};
+$('nutOn').onchange = () => { $('nutBox').hidden = !$('nutOn').checked; if (!$('nutOn').checked) { $('nutPw').value = ''; reveal(false); } drawGroups(); };
+// Shutdown groups: one list for every unit. hosts and infra belong to the two racks while they keep their usual labels.
+const RACKS = { hosts: 'Server Rack', infra: 'Network Rack' };
+const RESERVED = ['reserve', '__proto__', 'constructor', 'tostring', 'valueof', 'hasownproperty', 'isprototypeof', 'tolocalestring'];   // refused by the server, in any letter case
+const FALLBACK = 'group';
+let groupNo = 0;
+const rows = () => [...$('groupList').children];
+const grp = (row, k) => row.querySelector(`[data-g=${k}]`);
+const groups = () => rows().map(g => ({ name: grp(g, 'name').value.trim(), label: grp(g, 'label').value.trim(), enabled: grp(g, 'enabled').checked }));
+function suggest(row) {                  // a free ID made from the label; a rack with its usual label has its usual ID
+  const rack = row.dataset.rack; if (rack && grp(row, 'label').value.trim() === RACKS[rack]) return rack;
+  const taken = new Set([...Object.keys(RACKS), ...RESERVED, ...rows().filter(g => g !== row).map(g => grp(g, 'name').value.trim().toLowerCase())]);
+  const slug = grp(row, 'label').value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+/, '').slice(0, 16).replace(/_+$/, '');
+  const base = slug || (grp(row, 'label').value.trim() && FALLBACK);   // a label in another alphabet still gets an ID that works
+  let s = base;
+  for (let n = 2; base && taken.has(s); n++) s = `${base.slice(0, 15 - String(n).length).replace(/_+$/, '')}_${n}`;
+  return s;
+}
+function addGroup(rack) {
+  const row = $('groupTemplate').content.firstElementChild.cloneNode(true), n = ++groupNo, name = grp(row, 'name'), label = grp(row, 'label');
+  for (const i of [name, label]) { i.id = `g${n}-${i.dataset.g}`; i.closest('.field').querySelector('label').htmlFor = i.id; }
+  if (rack) { row.dataset.rack = rack; label.value = RACKS[rack]; }
+  const auto = () => { if (row.dataset.typed) return; name.value = suggest(row); if (name.value) unmark(name); };
+  name.addEventListener('input', () => { if (name.value.trim()) row.dataset.typed = '1'; else delete row.dataset.typed; });   // once the admin types an ID, the label no longer changes it
+  name.addEventListener('blur', () => { if (!name.value.trim()) { auto(); drawGroups(); } });   // cleared: back to automatic
+  label.addEventListener('input', auto); auto();
+  row.querySelector('.dropGroup').onclick = () => {
+    const next = row.nextElementSibling || row.previousElementSibling;
+    row.remove(); drawGroups(); (next ? next.querySelector('.dropGroup') : $('addGroup')).focus();
+  };
+  const list = $('groupList'), first = list.querySelector('[data-rack=hosts]');   // racks first, in their usual order
+  if (rack === 'infra' && first) first.after(row); else if (rack) list.prepend(row); else list.append(row);
+  drawGroups(); return row;
+}
+function drawGroups() {
+  const all = groups(), on = all.filter(g => g.enabled).length, n = cards().length, plural = (x, word) => `${x} ${word}${x === 1 ? '' : 's'}`;
+  $('groups').hidden = !$('nutOn').checked;
+  rows().forEach((row, i) => {
+    const g = all[i], full = row.querySelector('.full'), title = g.label || `Group ${i + 1}`;
+    row.setAttribute('aria-label', title); row.querySelector('.dropGroup').setAttribute('aria-label', `Remove ${title}`);
+    const typed = !!row.dataset.typed, usual = !typed && row.dataset.rack === g.name;
+    row.querySelector('.idMode').textContent = typed ? 'your own' : 'automatic';
+    row.querySelector('.idHint').textContent = typed ? 'Clear this to follow the label again.' : usual ? `Standard ID for the ${RACKS[g.name]}. It changes if you change the label.`
+      : g.label && /^group(_\d+)?$/.test(g.name) && !/[a-z0-9]/i.test(g.label.normalize('NFKD')) ? 'The label has no letters A–Z or numbers, so this is a general ID. Type here to set your own.' : 'Made from the label. Type here to set your own.';
+    const ids = document.createElement('b');
+    ids.textContent = cards().map((c, j) => `${fld(c, 'id').value.trim() || `(unit ${j + 1} code)`}-${g.name || '(ID)'}`).join(', ');
+    if (!g.enabled) full.textContent = "Off. NUT clients can't connect to it."; else if (n) full.replaceChildren('NUT clients connect to: ', ids); else full.textContent = 'Connection IDs appear once you add a unit.';
+  });
+  for (const c of cards()) {             // the complete IDs a NUT client uses for this unit
+    const code = fld(c, 'id').value.trim(), title = document.createElement('span'), line = c.querySelector('.nutIds'); title.textContent = 'NUT IDs';
+    const ids = all.filter(g => g.enabled).map(g => Object.assign(document.createElement('code'), { textContent: `${code}-${g.name || '(ID)'}` }));
+    line.replaceChildren(title, ...(!$('nutOn').checked ? ['None. The NUT server is off.'] : !code ? ['Shown once this unit has a code.'] : ids.length ? ids : ['None. No shutdown group is on.']));
+  }
+  const count = `${plural(on, 'group')} on${on < all.length ? `, ${all.length - on} off` : ''}. ${plural(n, 'unit')} above, so ${plural(on * n, 'connection ID')} in all.`;
+  if ($('groupCount').textContent !== count) $('groupCount').textContent = count;
+  document.querySelectorAll('[data-restore]').forEach(b => { b.hidden = !!$('groupList').querySelector(`[data-rack=${b.dataset.restore}]`); });
+  if (on && $('addGroup').hasAttribute('aria-invalid')) unmark($('addGroup'));
+}
+function checkGroups() {
+  const seen = new Set();
+  for (const row of rows()) {
+    const label = grp(row, 'label'), name = grp(row, 'name');
+    // Enter may submit a cleared custom ID before blur restores the suggestion.
+    if (!row.dataset.typed && !name.value.trim()) name.value = suggest(row);
+    const v = name.value.trim(), low = v.toLowerCase();
+    if (!label.value.trim()) mark(label, 'Enter a label.');
+    else if (!LABEL.test(label.value.trim())) mark(label, 'Use up to 64 letters, numbers, spaces and these symbols: . ( ) + / - _');
+    if (!/^[A-Za-z0-9_]{1,16}$/.test(v)) mark(name, 'Use 1 to 16 letters (A–Z), numbers or underscores.');
+    else if (Object.hasOwn(RACKS, low) && row.dataset.rack !== low) mark(name, `${low} is kept for the ${RACKS[low]}. Use another ID.`);
+    else if (Object.hasOwn(RACKS, low) && v !== low) mark(name, `Write this ID in lowercase: ${low}.`);
+    else if (RESERVED.includes(low)) mark(name, 'This ID is reserved. Use another ID.');
+    else if (seen.has(low)) mark(name, 'Another group already uses this ID.');
+    seen.add(low);
+  }
+  drawGroups();
+  if (!groups().some(g => g.enabled)) mark($('addGroup'), 'Turn on at least one group, or turn off the NUT server.');
+}
+$('groups').addEventListener('input', drawGroups);
+$('addGroup').onclick = () => grp(addGroup(), 'label').focus();
+document.querySelectorAll('[data-restore]').forEach(b => { b.onclick = () => grp(addGroup(b.dataset.restore), 'label').focus(); });
+$('epaperOn').onchange = () => { $('epaperBox').hidden = !$('epaperOn').checked; };
+function cidrProblem(s) {
+  if (!s) return '';
+  if (/[\s,;]/.test(s)) return 'Enter one network only.';
+  const form = 'Use a private IPv4 network, such as 192.168.1.0/24.';
+  const m = s.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/(\d{1,2})$/);
+  if (!m || m.slice(1).some(x => String(+x) !== x)) return form;
+  const [a, b, c, d, bits] = m.slice(1).map(Number);
+  if ([a, b, c, d].some(x => x > 255) || bits > 32) return form;
+  const least = a === 10 ? 8 : a === 172 && b >= 16 && b <= 31 ? 12 : a === 192 && b === 168 ? 16 : 0;
+  if (!least) return 'Use a private network: 10.x.x.x, 172.16.x.x to 172.31.x.x, or 192.168.x.x.';
+  if (bits < least) return `This network is too large. Use /${least} or a higher number.`;
+  const ip = ((a << 24) | (b << 16) | (c << 8) | d) >>> 0, size = 2 ** (32 - bits), base = ip - ip % size;
+  return base === ip ? '' : `Use the first address of the network: ${[24, 16, 8, 0].map(n => (base >>> n) & 255).join('.')}/${bits}.`;
+}
+
+// ---- check, send, clear
+function clearSecrets() {
+  if (verifying) { verifying.dropped = true; verifying.controller.abort(); }
+  $('cloudPw').value = ''; $('nutPw').value = ''; reveal(false); dropImport();
+}
+function collect() {
+  const cloud = method() === 'cloud', list = cloud ? liveLookup() : null, used = {};
+  const once = (kind, value, input, text) => {
+    if (!value) return; const k = `${kind}:${value}`;
+    if (used[k]) mark(input, text); used[k] = true;
+  };
+  if (list) {
+    if (!cards().length) mark($('foundList').querySelector('input'), 'Tick at least one unit.');
+  } else if (cloud) {
+    if (!/^[^\s@]+@[^\s@]+$/.test($('email').value.trim())) mark($('email'), 'Enter the email for your Pecron account.');
+    if (!$('cloudPw').value) mark($('cloudPw'), 'Enter your Pecron account password.');
+  } else if (!imported) { fileState(''); mark($('file'), 'Choose a configuration file.'); }
+  drawCodes(true); drawLocation(true);     // Enter can submit a cleared code before blur fills it in
+  const label = 'Use up to 64 letters, numbers, spaces and these symbols: . ( ) + / - _';
+  const CODE = /^[A-Za-z0-9_]{1,16}$/, codeRule = 'Use 1 to 16 letters (A–Z), numbers or underscores.';
+  const location = { name: $('locationName').value.trim(), code: $('locationCode').value.trim() };
+  if (!location.name) mark($('locationName'), 'Enter a name.'); else if (!LABEL.test(location.name)) mark($('locationName'), label);
+  if (!CODE.test(location.code)) mark($('locationCode'), codeRule); else if (location.code.toUpperCase() === 'ALL') mark($('locationCode'), 'ALL is reserved. Use another code.');
+  const units = cards().map(c => {
+    const v = k => fld(c, k).value.trim(), bad = (k, text) => mark(fld(c, k), text);
+    const u = { id: v('id'), name: v('name'), model: v('model'), device_key: hex12(v('device_key')),
+                ble_address: v('ble_address').toUpperCase(), capacity_wh: wholeNumber(v('capacity_wh')), rs485_port: v('rs485_port') };
+    if (!u.name) bad('name', 'Enter a name.'); else if (!LABEL.test(u.name)) bad('name', label);
+    if (!u.model) bad('model', 'Enter the model.'); else if (!LABEL.test(u.model)) bad('model', label);
+    if (!CODE.test(u.id)) bad('id', codeRule);
+    else if (u.id.toUpperCase() === 'ALL') bad('id', 'ALL is reserved for the combined view. Use another code.');
+    else once('id', u.id.toUpperCase(), fld(c, 'id'), 'Another unit already uses this code.');
+    const sized = u.capacity_wh > 0 && u.capacity_wh <= 1e6;
+    if (!sized) bad('capacity_wh', 'Enter the total in Wh, as a whole number from 1 to 1,000,000.');
+    if (list && !listed(c)) bad('device_key', NOT_LISTED);
+    else if (!/^[0-9A-F]{12}$/.test(u.device_key)) bad('device_key', 'Enter 12 characters, using 0–9 and A–F.');
+    else {
+      once('key', u.device_key, fld(c, 'device_key'), 'Another unit already uses this device key.');
+      const d = !cloud && imported && imported.find(x => x.device_key === u.device_key);
+      if (!cloud && imported && !d) bad('device_key', "This device isn't in the file you chose.");
+      else if (d && !LOCAL_KEY.test(d.auth_key)) bad('device_key', "The file's local key for this device isn't valid. Run pecron-monitor's setup for it again and choose the new file, or get the key from Pecron.");
+      if (!u.ble_address && cloud) bad('ble_address', "Enter the unit's Bluetooth address.");
+      else if (!u.ble_address && d && !d.ble_address) bad('ble_address', 'The file has no Bluetooth address for this unit. Enter it here.');
+    }
+    if (!cloud && !u.ble_address) u.ble_address = imported?.find(x => x.device_key === u.device_key)?.ble_address || '';
+    if (u.ble_address && !MAC.test(u.ble_address)) bad('ble_address', 'Use six pairs separated by colons.');
+    else once('ble', u.ble_address, fld(c, 'ble_address'), 'Another unit already uses this address.');
+    const adapter = adapterProblem(c); if (adapter) bad('rs485_port', adapter);
+    return u;
+  });
+  const nut = { enabled: $('nutOn').checked, allow: '', password: '' };
+  if (nut.enabled) {
+    checkGroups(); nut.groups = groups();
+    nut.allow = $('allow').value.trim(); nut.password = $('nutPw').value;
+    const p = cidrProblem(nut.allow); if (p) mark($('allow'), p);
+    if (nut.password.length < 16 || nut.password.length > 128) mark($('nutPw'), 'Use 16 to 128 characters.');
+    else if (!/^[!-~]+$/.test(nut.password) || /["'\\#]/.test(nut.password)) mark($('nutPw'), 'Use letters, numbers and symbols, without spaces, quotes, # or \\.');
+    else if (cloud && nut.password === $('cloudPw').value) mark($('nutPw'), 'Use a different password from your Pecron account.');
+  }
+  if ($('setupForm').querySelector('[aria-invalid]')) return null;
+  const enrollment = list ? { method: 'cloud', lookup: list.id } : cloud ? { method: 'cloud', email: $('email').value.trim(), password: $('cloudPw').value, region: $('region').value }
+    : { method: 'import', devices: units.map(u => ({ device_key: u.device_key, auth_key: imported.find(d => d.device_key === u.device_key).auth_key, ble_address: u.ble_address })) };
+  const epaper = $('epaperOn').checked;
+  return { location, units, enrollment, nut, epaper, ...(epaper && { epaper_rotate: Number(document.querySelector('[name=epaperRotate]:checked').value) }) };
+}
+$('setupForm').onsubmit = async e => {
+  e.preventDefault(); if (busy || finding || scanning || verifying || adapting) return;
+  drawAdapters(); $('setupError').textContent = notify?.pending || '';
+  if ($('setupError').textContent) return;
+  if (guide) { $('setupError').textContent = `Finish or cancel identifying the adapter for ${cardName(guide.card)} first.`; guide.card.querySelector('.guideCancel').focus(); return; }
+  unmarkAll(e.target);
+  const body = collect();
+  if (!body) { $('setupError').textContent = 'Check the marked fields.'; return focusFirst(e.target); }
+  if (new Blob([JSON.stringify(body)]).size > MAX_BODY) { $('setupError').textContent = 'These details are too long to send. Nothing was sent.'; return; }
+  busy = true; const parts = [...e.target.querySelectorAll('fieldset')], b = $('setupGo');
+  const label = b.textContent; b.textContent = 'Saving…'; b.disabled = true; parts.forEach(x => { x.disabled = true; });
+  let res;
+  try { res = await answer(await post('/api/setup/install', body)); }
+  catch (x) { res = { error: "The Pi didn't answer, so it isn't clear whether setup was saved. Reload this page to check before trying again." }; }
+  clearSecrets();
+  busy = false; b.textContent = label; b.disabled = false; parts.forEach(x => { x.disabled = false; });
+  if (res?.ok) return go(dashMode() === 'standalone' ? '/' : `/admin?mode=${dashMode()}#fleet`);   // connecting, if chosen, starts in Admin
+  if (!res) return;
+  if (body.enrollment.lookup) dropLookup('Each unit list works for one save only. Your unit details below are kept, except addresses suggested by a scan. Enter your Pecron password and find units again, then scan again if you need to.');
+  const again = [body.enrollment.lookup ? 'find units' : body.enrollment.method === 'cloud' ? 'enter your Pecron password' : 'choose the file', body.nut.enabled && 'enter the NUT password'].filter(Boolean).join(' and ');
+  $('setupError').textContent = `${res.error} To try again, ${again} again.`;
+};
+
+// ---- dashboard mode: only a choice here. It takes effect once a central dashboard has accepted this Pi.
+const dashMode = () => document.querySelector('[name=dashMode]:checked').value;
+function drawMode() {
+  const alone = dashMode() === 'standalone', restore = document.querySelector('[name=start]:checked').value === 'restore';
+  $('modeHint').textContent = restore ? '' : alone ? 'After you save, the Overview opens while the first readings come in. Shutdown points, users and alerts are in Admin.' : 'Monitoring starts first, as Standalone. Admin then opens so you can connect with an invitation. If you can\'t connect yet, this Pi keeps working on its own.';
+  $('stepConnect').hidden = alone || restore; $('stepUnits').textContent = restore ? '3. Restore' : '3. Units';
+}
+document.querySelectorAll('[name=dashMode]').forEach(r => { r.onchange = drawMode; });
+
+// ---- replacement Pi: the two files stay in this page's memory and are sent only to this Pi
+const FILE_MAX = 33554432, BIG_FILE = 2000000, CODE_ID = /^[A-Za-z0-9_]{1,16}$/;
+let bring = null;                        // { key, backup, review, units, ports, found, nut, panel, history, after }: the opened backup
+let restoring = false, bringNo = 0, bringTimer = 0;
+const tag = (name, ...kids) => { const x = document.createElement(name); x.append(...kids); return x; };   // file contents are shown as text only
+const rPanels = () => [...document.querySelectorAll('[name=rEpaper]')];
+rPanels().forEach(r => { r.onchange = () => { unmark($('rEpaperOn')); $('rPanelNote').hidden = !$('rEpaperOn').checked; }; });
+// What the backup says about the display, accounts and alerts. Older backups have none of it.
+function readExtras(d) {
+  const panel = d.display ?? { enabled: false, rotate: 0 }, p = d.preferences ?? null, flag = v => typeof v === 'boolean';
+  if (!flag(panel.enabled) || ![0, 180].includes(panel.rotate)) throw Error();
+  if (p && (!Number.isInteger(p.users) || p.users < 0 || !['off', 'smtp', 'graph'].includes(p.email) || ![p.pushover, p.webhook, p.paired].every(flag))) throw Error();
+  return { panel, prefs: p, channels: p ? [p.email === 'smtp' ? 'Email (SMTP)' : p.email === 'graph' ? 'Email (Microsoft Graph)' : '', p.pushover && 'Pushover', p.webhook && 'Webhook'].filter(Boolean) : [] };
+}
+// Local history in the backup: how much and from when. Older backups have settings only.
+function readHistory(h) {
+  if (h === null || h === undefined) return null;
+  const time = v => { if (v === null) return null; const t = /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(v) ? new Date(v) : NaN; if (!(t > 0)) throw Error(); return t; };   // written in the old Pi's own time, and shown as written
+  if (!['minutes', 'events', 'daily', 'flags'].every(k => Number.isInteger(h[k]) && h[k] >= 0)) throw Error();
+  return { ...h, first: time(h.first), last: time(h.last), any: h.minutes + h.events + h.daily + h.flags > 0 };
+}
+function dropRestore(text = '', keepFiles) {
+  bring = null; bringNo++; clearTimeout(bringTimer); $('rReview').hidden = true;
+  for (const id of ['rUnits', 'rNut', 'rPorts']) $(id).replaceChildren();
+  for (const id of ['rOff', 'rAddr', 'rClock']) $(id).checked = false;
+  rPanels().forEach(r => { r.checked = false; }); $('rPanel').hidden = $('rPanelNote').hidden = true;
+  if (!keepFiles) for (const id of ['rBackup', 'rKey']) $(id).value = '';
+  unmarkAll($('restoreForm')); $('rError').textContent = $('rFindState').textContent = $('rBusy').textContent = '';
+  $('rState').className = text ? 'err' : ''; $('rState').textContent = text;
+}
+function drawStart() {
+  const restore = document.querySelector('[name=start]:checked').value === 'restore';
+  $('restoreForm').hidden = !restore; for (const id of ['setupForm', 'alertsCard', 'setupSubmit']) $(id).hidden = restore;
+  if (!restore) dropRestore();
+  drawMode();
+}
+document.querySelectorAll('[name=start]').forEach(r => { r.onchange = () => {
+  if (busy || finding || scanning || verifying || adapting || restoring || guide) {   // let what is running finish first
+    document.querySelector(`[name=start][value=${r.value === 'new' ? 'restore' : 'new'}]`).checked = true; return;
+  }
+  drawStart();
+}; });
+async function fleetCall(body) {
+  const r = await post('/api/fleet', body), d = await r.json().catch(() => ({}));
+  if (r.status === 401) { go('/login'); return null; }
+  if (r.status === 503 && d.restoring === true) return { restoring: d.error || 'Settings saved. The Pi is retrying the remaining steps. Reload in a moment. Do not submit again.' };
+  return r.ok ? { data: d, clock: Date.parse(r.headers?.get('Date') || '') } : { error: d.error || `The Pi refused the request (${r.status}).` };
+}
+function holdRestore(on) { restoring = on; for (const f of $('restoreForm').querySelectorAll('fieldset')) f.disabled = on; $('rGo').disabled = on; }
+// The settings are already saved and the Pi is finishing by itself: nothing on this page may be sent again, not as a new Pi either
+function holdSaved(text) {
+  holdRestore(true); dropRestore(text); notify?.clear();
+  document.querySelectorAll('[name=start]').forEach(r => { r.disabled = true; });
+  for (const x of $('rFiles').querySelectorAll('p, .grid, #rOpen')) x.hidden = true;   // its advice no longer applies
+  $('rState').className = 'note'; $('rState').tabIndex = -1; $('rState').focus();
+}
+for (const id of ['rBackup', 'rKey']) $(id).onchange = () => { unmark($(id)); dropRestore('', true); };
+$('rOpen').onclick = async () => {
+  if (restoring) return;
+  dropRestore('', true);
+  const files = {}, mine = bringNo;
+  for (const [id, k, name] of [['rBackup', 'backup', 'backup'], ['rKey', 'key', 'recovery key file']]) {
+    const f = $(id).files[0];
+    if (!f) mark($(id), `Choose the ${name}.`);
+    else if (!f.size || f.size > (k === 'key' ? 16000 : FILE_MAX)) mark($(id), `This file is ${f.size ? 'too large' : 'empty'}, so it isn't a ${name}.${f.size && k === 'backup' ? ' The limit is 32\u00a0MB.' : ''}`);
+    else files[k] = f;
+  }
+  if ($('rFiles').querySelector('[aria-invalid]')) return focusFirst($('rFiles'));
+  holdRestore(true); $('rState').textContent = files.backup.size > BIG_FILE ? `Opening the backup (${(files.backup.size / 1048576).toFixed(1)}\u00a0MB). This can take a few minutes. Keep this page open.` : 'Opening the backup…';
+  let res, text;
+  try { text = { key: await files.key.text(), backup: await files.backup.text() }; } catch (x) { res = { error: "The files couldn't be read. Choose them again." }; }
+  if (text) try { res = await fleetCall({ action: 'review', ...text }); } catch (x) { res = { error: "The Pi didn't answer." }; }
+  if (res?.restoring) return holdSaved(res.restoring);
+  holdRestore(false);
+  if (mine !== bringNo || !res) return;
+  if (res.data) try { showReview(res.data, text, res.clock); $('rState').textContent = 'Backup opened.'; return $('rWhatTitle').focus(); } catch (x) { dropRestore('', true); res = { error: "The backup's contents couldn't be read." }; }
+  dropRestore(`${res.error}${/free space|too large/i.test(res.error) ? '' : ' Check that both files came from the same Pi.'} Nothing was changed.`, true); $('rOpen').focus();
+};
+function showReview(d, text, clockNow) {
+  if (typeof d.review !== 'string' || !d.review || !Array.isArray(d.units) || !d.units.length) throw Error();
+  const units = d.units.map(u => {
+    if (!CODE_ID.test(u?.id) || !CODE_ID.test(u.short_code)) throw Error();
+    return { id: u.id, code: u.short_code, aliases: (u.aliases || []).filter(a => CODE_ID.test(a)), name: plain(u.name, 64) || u.short_code, model: plain(u.model, 64), wh: Number(u.capacity_wh), rs485: u.rs485 === true };
+  });
+  const groups = (d.groups || []).map(g => ({ name: plain(g.name, 16), label: plain(g.label, 64) || plain(g.name, 16), enabled: g.enabled !== false })), nutOn = groups.length > 0;
+  const { panel, prefs, channels } = readExtras(d), history = readHistory(d.history);
+  bring = { ...text, review: d.review, units, ports: new Map(), found: [], nut: nutOn, panel: panel.enabled, history: !!history?.any, after: !prefs ? 'legacy' : channels.length ? '1' : 'quiet' };   // after: which advice Admin shows next
+  const made = new Date(d.created * 1000);
+  $('rMade').textContent = `${plain(d.location?.name, 64)} (${plain(d.location?.code, 16)}). Backup made ${made.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}. Changes after that aren't in it.`;
+  $('rUnits').replaceChildren(...units.map(u => {
+    const row = tag('div', tag('b', u.name), tag('span', `${u.code} · ${u.model} · ${u.wh.toLocaleString()}\u00a0Wh usable · ${u.rs485 ? 'RS485 and Bluetooth' : 'Bluetooth only'}`)); row.className = 'rUnit'; return row;
+  }));
+  const facts = [], fact = (name, value, small) => facts.push(tag('dt', name), tag('dd', value, ...(small ? [tag('small', small)] : [])));
+  if (nutOn) {
+    const points = d.practice?.groups || [];
+    fact('NUT server', 'On, with the same password');
+    fact('Allowed network', plain(d.network, 32) || 'Only this Pi');
+    for (const g of groups) {
+      const p = points.find(x => x.name === g.name);
+      fact(g.label, g.enabled ? units.map(u => `${u.code}-${g.name}`).join(', ') : 'Off', g.enabled ? p ? `Practice shutdown point ${Number(p.wh).toLocaleString()}\u00a0Wh, ${Number(p.shutdown_min)}\u00a0min to shut down` : 'No shutdown point set' : '');
+    }
+    if (d.practice) fact('Reserve', `${Number(d.practice.reserve_wh).toLocaleString()}\u00a0Wh`);
+    const old = units.flatMap(u => u.aliases); if (old.length) fact('Earlier codes', old.join(', '), 'NUT clients that use these keep working.');
+  } else fact('NUT server', 'Off');
+  if (prefs) {
+    fact('Accounts', `${prefs.users.toLocaleString()} ${prefs.users === 1 ? 'account' : 'accounts'}, with roles`, "The account you're using now keeps its new password and two-factor sign-in. Any other user needs a new password from you in Admin. Operators, admins and any viewer who had two-factor sign-in must also set it up again.");
+    fact('Alerts', channels.join(', ') || 'All channels off', channels.length ? 'Recipients, settings and credentials come back. Alerts can go out as soon as monitoring starts. Send a test from Admin afterwards.' : 'Recipients and saved settings come back, but no alerts go out until you turn on a channel in Admin.');
+  } else fact('Accounts and alerts', 'Not in this backup', 'It was made by an older version. Add users and set up alert channels in Admin afterwards. No alerts go out until a channel is set up.');
+  const count = (n, one, many = `${one}s`) => n ? `${n.toLocaleString()}\u00a0${n === 1 ? one : many}` : '', day = t => t.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+  if (history?.any) fact('Local history', [count(history.minutes, 'minute reading'), count(history.events, 'event'), count(history.daily, 'daily total'), count(history.flags, 'outage flag')].filter(Boolean).join(', '),
+    history.first && history.last ? `Minute readings include the battery cells and run from ${day(history.first)} to ${day(history.last)}, in the old Pi's local time.${history.daily ? ' Daily totals can go back further.' : ''}` : '');   // first and last cover the minute readings only
+  else fact('Local history', history ? 'None recorded yet' : 'Not in this backup', history ? '' : 'This backup has settings only.');
+  $('rLost').textContent = history?.any ? "Readings and events from after the backup was made aren't in it. A central dashboard keeps any it received, but doesn't copy them to this Pi."
+    : `Local history starts empty.${history ? '' : ' A newer backup from the old Pi can include it.'} A central dashboard keeps what it already received, but doesn't copy it to this Pi.`;
+  const turned = panel.rotate === 180 ? 'Rotated 180°' : 'Standard';
+  fact('E-paper display', panel.enabled ? `On, ${turned.toLowerCase()}` : 'Off', panel.enabled ? 'Choose below whether to use it on this Pi.' : 'If this Pi has one, turn it on in Admin afterwards.');
+  $('rTurn').textContent = `Its rotation (${turned}) is kept either way.`; $('rPanel').hidden = !panel.enabled;
+  $('rLink').textContent = prefs?.paired === false ? 'This Pi starts as Standalone. You can connect it later with an invitation.'
+    : `${prefs ? 'The old Pi was linked to one. ' : ''}This Pi starts as Standalone, without the old link. ${prefs ? 'To' : 'If the old Pi was linked, to'} take over, create a replace invitation in the central dashboard and enter it in Admin here.`;
+  $('rNut').replaceChildren(...facts);
+  $('rAddrField').hidden = !nutOn;
+  $('rHost').textContent = /^\d+(\.\d+){3}$/.test(window.location.hostname) ? `You opened this Pi at ${window.location.hostname}. ` : '';
+  $('rTime').textContent = Number.isFinite(clockNow) ? `When you opened the backup, the Pi's clock read ${new Date(clockNow).toLocaleString([], { dateStyle: 'medium', timeStyle: 'medium' })}, in this device's time zone.${Math.abs(clockNow - Date.now()) > 60000 ? " That differs from this device's clock by more than a minute." : ''}` : 'Compare it with a clock you trust. History and outage times depend on it.';
+  drawPorts(); $('rReview').hidden = false;
+  bringTimer = setTimeout(() => { if (!restoring) dropRestore('The review expired after 10 minutes. Open the backup again.', true); }, 590000);
+}
+function drawPorts() {
+  const list = bring.units.filter(u => u.rs485); $('rAdapters').hidden = !list.length;
+  $('rPorts').replaceChildren(...list.map(u => {
+    const select = document.createElement('select'), now = bring.ports.get(u.id), taken = new Map([...bring.ports].filter(([id, p]) => p && id !== u.id).map(([id, p]) => [p, id]));
+    select.id = `rPort-${u.id}`; select.dataset.unit = u.id;
+    select.append(new Option('Choose…', '?', false, now === undefined), new Option('Bluetooth only', '', false, now === ''), ...bring.found.map(a => {
+      const by = bring.units.find(x => x.id === taken.get(a.port)), o = new Option(by ? `${a.label} (used by ${by.name})` : a.label, a.port, false, a.port === now); o.disabled = !!by; return o;
+    }));
+    select.onchange = () => { if (select.value === '?') bring.ports.delete(u.id); else bring.ports.set(u.id, select.value); drawPorts(); $(select.id).focus(); };
+    const label = tag('label', u.name); label.htmlFor = select.id;
+    const field = tag('div', label, select); field.className = 'field'; return field;
+  }));
+}
+$('rFind').onclick = async () => {
+  if (restoring || !bring) return;
+  const mine = bring; holdRestore(true); $('rFindState').className = ''; $('rFindState').textContent = 'Looking for adapters…';
+  let res, list;
+  try { res = await answer(await post('/api/setup/adapters', {})); } catch (x) { res = { error: "The Pi didn't answer." }; }
+  holdRestore(false);
+  if (mine !== bring || !res) return;
+  if (res.ok) try { list = readAdapters(res.data); } catch (x) { res = { error: "The adapter list couldn't be read." }; }
+  if (!list) { $('rFindState').className = 'err'; $('rFindState').textContent = `${res.error} Try Autofind again, or choose Bluetooth only.`; return; }
+  let lost = 0; bring.found = list;
+  for (const [id, p] of bring.ports) if (p && !list.some(a => a.port === p)) { bring.ports.delete(id); lost++; }
+  drawPorts();
+  $('rFindState').textContent = `${list.length ? `${list.length} USB serial ${list.length === 1 ? 'adapter' : 'adapters'} found. Choose the one wired to each unit.` : 'No USB serial adapters found. Plug one in and try again, or choose Bluetooth only.'}${lost ? ' A choice was cleared because its adapter is gone.' : ''}`;
+};
+$('restoreForm').addEventListener('change', e => { if (e.target.matches('[aria-invalid]')) unmark(e.target); });
+$('restoreForm').onsubmit = async e => {
+  e.preventDefault(); if (restoring) return;
+  if (!bring) return $('rOpen').click();
+  unmarkAll($('restoreForm')); $('rError').textContent = '';
+  for (const u of bring.units) if (u.rs485 && !bring.ports.has(u.id)) mark($(`rPort-${u.id}`), 'Choose an adapter or Bluetooth only.');
+  if (bring.panel && !rPanels().some(r => r.checked)) mark($('rEpaperOn'), 'Choose whether the HAT+ is installed.');
+  if (!$('rOff').checked) mark($('rOff'), 'Turn the old Pi off first.');
+  if (bring.nut && !$('rAddr').checked) mark($('rAddr'), 'Check the network address first.');
+  if (!$('rClock').checked) mark($('rClock'), 'Check the clock first.');
+  if ($('restoreForm').querySelector('[aria-invalid]')) { $('rError').textContent = 'Check the marked items.'; return focusFirst($('restoreForm')); }
+  const body = { action: 'restore', key: bring.key, backup: bring.backup, review: bring.review, offline: true, epaper: bring.panel && $('rEpaperOn').checked,
+    ports: Object.fromEntries(bring.units.map(u => [u.id, u.rs485 ? bring.ports.get(u.id) : ''])) };
+  const { after, history } = bring;
+  holdRestore(true); $('rGo').textContent = 'Restoring…';
+  if (history || body.backup.length > BIG_FILE) $('rBusy').textContent = 'Restoring settings and history. This can take a few minutes. Keep this page open and the Pi powered on.';
+  let res;
+  try { res = await fleetCall(body); } catch (x) { res = { error: "The Pi didn't answer, so it isn't clear whether the backup was restored. Reload this page to check before trying again.", unsure: true }; }
+  if (res?.restoring) return holdSaved(res.restoring);
+  holdRestore(false); $('rGo').textContent = 'Restore and start monitoring'; $('rBusy').textContent = '';
+  if (!res) return;
+  if (res.data?.ok) { dropRestore(); notify?.clear(); return go(`/admin?mode=standalone&restored=${after}${history ? '&history=1' : ''}#fleet`); }
+  dropRestore(res.unsure ? res.error : `${res.error || 'The backup wasn\'t restored.'} Open the backup again to retry.`, true);   // each review works for one attempt
+  $('rOpen').focus();
+};
+
+$('signout').onclick = async () => { clearSecrets(); dropRestore(); dropLookup(); notify?.clear(); pwInputs.forEach(i => { i.value = ''; }); try { await post('/api/logout', {}); } catch (x) { /* the sign-in page shows the result */ } go('/login'); };
+addEventListener('pagehide', () => { clearSecrets(); dropRestore(); dropLookup(); pwInputs.forEach(i => { i.value = ''; }); });
+
+const passwordStep = new URLSearchParams(location.search).get('password') === '1';
+$('passwordView').hidden = !passwordStep; $('setupView').hidden = passwordStep;
+if (passwordStep) document.title = 'New password · Pecron NUT';
+for (const rack in RACKS) addGroup(rack);
+drawLocation(); addUnit(); drawStart();
+if (!passwordStep) notify = window.PNUT_NOTIFY?.mount($('notify'), { setup: true });
+</script>
+</body>
+</html>
