@@ -42,6 +42,9 @@
 !/docs/DASHBOARD-PAIRING-PLAN.md
 !/docs/STANDALONE.md
 !/docs/UNRAID.md
+!/docs/images/dashboard-overview.png
+!/docs/images/dashboard-cells.png
+!/docs/images/epaper-on-battery.png
 !/epaper/dash.py
 !/epaper/epaperd.py
 !/epaper/fonts/DejaVuSans-Bold.ttf
