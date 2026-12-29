@@ -182,6 +182,43 @@
   dialog.map :is(input, select, button):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   @media (max-width: 620px) { .uc-map button { flex: 1 1 100%; } }
   @media (pointer: coarse) { #unitConfig button, dialog.map button { min-height: 40px; } }
+  /* RS485 adapter of each unit, and previous NUT IDs that can be removed */
+  .uc-id .uc-use { flex: none; font-size: 12px; font-weight: 600; color: var(--good-text); padding: 0 9px 0 0; }
+  .uc-old .uc-id { border-style: dashed; border-color: var(--axis); } .uc-old .uc-id code { border: 0; padding: 4px 9px; }
+  .uc-id button.uc-retire { color: var(--sp-bad); }
+  .uc-id button.uc-retire:disabled { color: var(--ink-2); }
+  .uc-tip { margin: 6px 0 0; color: var(--ink-2); font-size: 12px; max-width: 76ch; }
+  .rs { border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; margin-top: 14px; font-size: 13px; overflow-wrap: anywhere; }
+  .rs-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; }
+  .rs-top > b { font-size: 14px; } .rs .sp-modes { margin: 0; } .rs .sp-modes button { padding: 6px 12px; font-size: 13px; }
+  .rs-live { display: flex; align-items: center; gap: 8px 14px; margin-top: 12px; border-left: 4px solid var(--axis); background: var(--surface-2); border-radius: 4px; padding: 8px 12px; }
+  .rs-live > div { flex: 1; min-width: 0; } .rs-live b { display: block; } .rs-live span { color: var(--ink-2); }
+  .rs-live.good { border-left-color: var(--good); } .rs-live.warn { border-left-color: var(--warning); }
+  .rs-live button { flex: none; background: var(--surface); }
+  .rs-set { margin-top: 14px; } .rs-set label { display: block; font-weight: 600; margin-bottom: 4px; }
+  .rs-pick { display: flex; gap: 8px; } .rs-pick select { flex: 1; min-width: 0; padding: 8px 10px; text-overflow: ellipsis; }
+  .rs-pick button { flex: none; }
+  .rs-note { margin: 6px 0 0; color: var(--ink-2); max-width: 76ch; } .rs-note.err { color: var(--sp-bad); }
+  .rs-note:empty { display: none; }
+  .rs-guide { border: 1px solid var(--accent); border-radius: 8px; padding: 12px 14px; margin-top: 10px; background: var(--surface-2); }
+  .rs-guide p { margin: 4px 0 12px; max-width: 76ch; } .rs-guide p.err { color: var(--sp-bad); }
+  .rs-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; } .rs-guide .rs-btns { margin-top: 0; }
+  .rs-result { margin-top: 10px; border-left: 4px solid var(--good); background: var(--surface-2); border-radius: 4px; padding: 8px 12px; }
+  .rs-result.bad { border-left-color: var(--critical); } .rs-result.busy { border-left-color: var(--accent); }
+  .rs-result b { display: block; } .rs-result p { margin: 2px 0 0; color: var(--ink-2); max-width: 76ch; }
+  .rs-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; border-top: 1px solid var(--grid); margin-top: 14px; padding-top: 12px; }
+  .rs-foot > span { flex: 1 1 220px; min-width: 0; color: var(--ink-2); }
+  .rs-said { margin: 10px 0 0; } .rs-said:empty { display: none; }
+  dialog.map.rs-ask { font-size: 13px; } dialog.map.rs-ask p { color: var(--ink); margin: 0 0 12px; }
+  .rs-ask .uc-box { margin: 0 0 12px; } dialog.map.rs-ask .uc-box p { margin: 4px 0 0; }
+  .rs-ask dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; margin: 0 0 12px; overflow-wrap: anywhere; } .rs-ask dt { color: var(--ink-2); } .rs-ask dd { margin: 0; }
+  dialog.map.rs-ask label { display: flex; gap: 10px; align-items: flex-start; font-weight: 400; margin: 0; }
+  dialog.map.rs-ask input { flex: none; width: 18px; height: 18px; min-height: 0; margin: 1px 0 0; padding: 0; accent-color: var(--accent); }
+  @media (max-width: 620px) {
+    .rs .sp-modes { display: flex; width: 100%; } .rs .sp-modes button { padding: 6px 4px; }
+    .rs-btns button, .rs-foot button { flex: 1 1 100%; } .rs-foot > span { flex-basis: 100%; }
+    .rs-ask .btns button { flex: 1 1 100%; }
+  }
   /* E-paper Display (standalone Pi). Shares the status box and form foot with the cards above */
   #epaper [hidden] { display: none !important; }
   #epaper fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
@@ -721,8 +758,13 @@ function ucEnd(op) {                     // false when a newer request took over
 const UC_CODE = /^[A-Za-z0-9_]{1,16}$/, UC_NAME = /^[\p{L}\p{N}_ .()+\/-]{1,64}$/u;
 const ucTag = c => c ? `<span class="utag" title="Code">${esc(c)}</span>` : '';
 const ucField = (id, label, value, hint, max) => `<div class="uc-f"><label for="${id}">${label}</label><input id="${id}" value="${esc(value)}" maxlength="${max}" autocomplete="off" spellcheck="false"${max === 16 ? ' autocapitalize="off"' : ''} aria-describedby="${id}-h ${id}-e"><div class="sp-hint" id="${id}-h">${hint}</div><div class="sp-err" id="${id}-e"></div></div>`;
-const ucIds = (u, none) => `<div class="uc-nut"><span>NUT IDs</span><div class="uc-list">${(u.nut_ids || []).map(id => `<span class="uc-id"><code>${esc(id)}</code><button type="button" data-copy="${esc(id)}" aria-label="Copy ${esc(id)}">Copy</button></span>`).join('') || `<span class="muted">${none}</span>`}</div></div>` +
-  (u.legacy_nut_ids?.length ? `<div class="uc-nut"><span>Previous NUT IDs, still working</span><div class="uc-list uc-old">${u.legacy_nut_ids.map(id => `<code>${esc(id)}</code>`).join('')}</div></div>` : '');
+const ucUsed = (u, id) => Array.isArray(u.active_nut_ids) && u.active_nut_ids.includes(id);   // exact: A-hosts and a-hosts are different IDs
+const ucUse = (u, id) => ucUsed(u, id) ? '<span class="uc-use" title="A NUT client is logged in with this ID">In use</span>' : '';
+const ucIds = (u, none, edit = false) => `<div class="uc-nut"><span>NUT IDs</span><div class="uc-list">${(u.nut_ids || []).map(id => `<span class="uc-id"><code>${esc(id)}</code>${ucUse(u, id)}<button type="button" data-copy="${esc(id)}" aria-label="Copy ${esc(id)}">Copy</button></span>`).join('') || `<span class="muted">${none}</span>`}</div></div>` +
+  (u.legacy_nut_ids?.length ? `<div class="uc-nut"><span>Previous NUT IDs, still working</span><div class="uc-list uc-old">${u.legacy_nut_ids.map(id => edit && ucCanRetire(u, id)
+    ? `<span class="uc-id"><code>${esc(id)}</code>${ucUse(u, id)}<button type="button" class="uc-retire" data-retire="${esc(id)}" data-of="${esc(u.id)}" aria-label="Remove previous NUT ID ${esc(id)}"${ucUsed(u, id) ? ' disabled' : ''}>Remove…</button></span>`
+    : `<code>${esc(id)}</code>`).join('')}</div>${edit && u.legacy_nut_ids.some(id => ucCanRetire(u, id) && ucUsed(u, id)) ? '<p class="uc-tip">A client is logged in with a previous ID. Change it to a current ID before you remove the previous one.</p>' : ''}</div>` : '');
+const ucCanRetire = (u, id) => Array.isArray(u.active_nut_ids) && !(u.nut_ids || []).includes(id);   // never a current ID, and only where the server knows which are in use
 const ucFacts = u => [u.model || 'Model not reported', u.capacity_wh > 0 ? `${Number(u.capacity_wh).toLocaleString('en-US')}\u00a0Wh usable` : 'Capacity not reported'].map(esc).join(' · ');
 async function ucCall(body) {            // throws with .answered when the server itself said no
   const r = body ? await post('/api/setup/identity', body) : await fetch('/api/setup/identity', { cache: 'no-store', signal: AbortSignal.timeout(15000) });   // a lost answer must not stop the status checks
@@ -756,8 +798,8 @@ function ucFill(d, before = null) {      // before: the boxes when the request s
   UC = d; ucSent = null; ucNamed++; ucLabels();
   $('ucLocation').innerHTML = ucField('ucLocName', 'Location name', d.location.name, '', 64) + ucField('ucLocCode', 'Location code', d.location.code, "Not part of the NUT IDs. 1&nbsp;to&nbsp;16 letters, numbers or underscores.", 16);
   $('ucUnits').innerHTML = d.units.map((u, i) => `<div class="uc-part" role="group" aria-labelledby="ucTitle${i}" data-unit="${esc(u.id)}"><div class="uc-head"><h4 id="ucTitle${i}">${esc(u.name)}</h4>${ucTag(u.short_code || u.id)}<span class="muted">${ucFacts(u)}</span></div>
-    <div class="uc-grid">${ucField(`ucName${i}`, 'Unit name', u.name, '', 64)}${ucField(`ucCode${i}`, 'Short code', u.short_code || u.id, "NUT IDs start with this. 1&nbsp;to&nbsp;16 letters, numbers or underscores.", 16)}</div>${ucIds(u, 'None. The NUT server is off.')}${u.ble_mapping === undefined ? '' : `<div class="uc-map" data-map-row="${esc(u.id)}"><div role="status"></div><button type="button" data-map="${esc(u.id)}"></button></div>`}</div>`).join('');
-  ucMapDraw();
+    <div class="uc-grid">${ucField(`ucName${i}`, 'Unit name', u.name, '', 64)}${ucField(`ucCode${i}`, 'Short code', u.short_code || u.id, "NUT IDs start with this. 1&nbsp;to&nbsp;16 letters, numbers or underscores.", 16)}</div><div data-ids="${esc(u.id)}"></div>${rsHtml(u, i)}${u.ble_mapping === undefined ? '' : `<div class="uc-map" data-map-row="${esc(u.id)}"><div role="status"></div><button type="button" data-map="${esc(u.id)}"></button></div>`}</div>`).join('');
+  ucIdsDraw(); rsDraw(); ucMapDraw();
   for (const [id, v] of later) if ($(id)) $(id).value = v;
   ucPend(); ucEdited();
 }
@@ -787,8 +829,8 @@ async function ucCheck(quiet) {          // has the monitor picked the saved nam
   clearTimeout(ucTimer); b.disabled = true; b.textContent = 'Checking…';
   try {
     const d = await ucCall(); if (ucChecking !== me) return;
+    const was = UC.pending, editing = ucDirty() || !$('ucPlan').hidden || rsEditing();
     ucMapTake(d);
-    const was = UC.pending, editing = ucDirty() || !$('ucPlan').hidden;
     if (d.revision !== UC.revision && editing) { UC.pending = d.pending; ucBack(); ucSay('The saved settings changed since you started editing.', false, true); }
     else {
       if (editing) UC.pending = d.pending; else ucFill(d);
@@ -818,19 +860,31 @@ function ucMapDraw() {                   // only these rows change; never the bo
     if (row._html !== html) row.firstElementChild.innerHTML = row._html = html;
     const b = row.querySelector('button'); b.textContent = action; b.setAttribute('aria-label', `${action.replace('…', '')} for ${u.name}`);
   }
-  clearTimeout(ucMapTimer); if (UC.units.some(u => u.ble_mapping === 'pending')) ucMapTimer = setTimeout(ucMapCheck, 10000);
+  clearTimeout(ucMapTimer); if (UC.units.some(u => u.ble_mapping === 'pending' || rsSaved(u))) ucMapTimer = setTimeout(ucMapCheck, 10000);
 }
-function ucMapTake(d) {
-  const rest = x => JSON.stringify([x.location, x.pending, x.units.map(({ ble_mapping, ...u }) => u)]);
-  if (rest(d) === rest(UC)) UC.revision = d.revision;   // only the map changed: edits on screen are still based on what's saved
-  for (const u of UC.units) { const now = d.units.find(x => x.id === u.id); if (now) u.ble_mapping = now.ble_mapping; }
-  ucMapDraw();
+function ucMapTake(d) {                  // true when the saved names and codes are still the ones on screen
+  const rest = x => JSON.stringify([x.location, x.units.map(({ ble_mapping, rs485, active_nut_ids, legacy_nut_ids, ...u }) => u)]), same = rest(d) === rest(UC);
+  if (same) UC.revision = d.revision;    // only readings, adapters or previous IDs changed: edits on screen are still based on what's saved
+  for (const u of UC.units) {
+    const now = d.units.find(x => x.id === u.id); if (!now) continue;
+    for (const k of ['ble_mapping', 'rs485', 'active_nut_ids', ...(same ? ['legacy_nut_ids'] : [])]) if (k in now) u[k] = now[k]; else delete u[k];
+  }
+  rsStale = false; ucIdsDraw(); rsDraw(); ucMapDraw(); return same;
+}
+function ucIdsDraw() {                   // who is logged in can change at any time; the boxes stay as they are
+  for (const box of $('ucUnits').querySelectorAll('[data-ids]')) {
+    const u = UC.units.find(x => x.id === box.dataset.ids), html = u ? ucIds(u, 'None. The NUT server is off.', true) : '';
+    if (box._html === html) continue;
+    const at = document.activeElement, key = box.contains(at) && (at.dataset.copy ? ['copy', at.dataset.copy] : ['retire', at.dataset.retire]);
+    box.innerHTML = box._html = html;
+    if (key) [...box.querySelectorAll('button')].find(b => b.dataset[key[0]] === key[1])?.focus();
+  }
 }
 async function ucMapCheck() {
   clearTimeout(ucMapTimer);
   if (ucOp || ucChecking) { ucMapTimer = setTimeout(ucMapCheck, 2000); return; }
   const me = ucMapping = {};
-  try { const d = await ucCall(); if (ucMapping === me && !ucChecking) return ucMapTake(d); } catch (x) { }
+  try { const d = await ucCall(); if (ucMapping === me && !ucChecking) return void ucMapTake(d); } catch (x) { if (ucMapping === me) { rsStale = true; rsDraw(); } }
   ucMapDraw();                           // no answer, or a newer request took over: look again later
 }
 function ucMapOpen(id) {                 // the sign-in is outside the form: it is never one of its boxes or edits
@@ -875,6 +929,293 @@ function ucMapOpen(id) {                 // the sign-in is outside the form: it 
   d.showModal(); email.focus();
 }
 $('ucUnits').addEventListener('click', e => { const b = e.target.closest('[data-map]'); if (b) ucMapOpen(b.dataset.map); });
+// ---- RS485 adapter of each unit. Choices here are separate from the boxes above and from Review changes: they have their own Apply.
+// The Pi only sees the USB end, so nothing here claims to know which unit an adapter is wired to.
+const RS_PORT = /^\/dev\/serial\/by-(id|path)\/(?!\.{1,2}$)[\w.:+@-]+$/, RS_FRESH = 285000;   // a test counts for 5 minutes at the Pi; stop a little earlier
+const rsEdits = new Map();               // unit id: { base, on, port, test: { port, at, packs }, said: [text, ok], wait }
+const rsNames = new Map(), rsSockets = new Map();   // labels and USB ports seen so far
+let rsList = null, rsError = '', rsWork = null, rsGuide = null, rsStale = false, rsTimer = 0;   // rsWork: { id, kind: 'list' | 'test' }
+const rsSaved = u => typeof u?.rs485?.port === 'string' ? u.rs485.port : '';
+const rsUnit = id => UC.units.find(u => u.id === id);
+const rsName = p => rsNames.get(p) || p.split('/').pop();
+const rsKey = a => a.socket || a.port;
+const rsPlain = v => typeof v === 'string' ? v.replace(/\p{C}/gu, '').trim().slice(0, 640) : '';
+const rsPacks = n => `${n}\u00a0${n === 1 ? 'pack' : 'packs'} detected`;
+function rsEdit(u) {                     // what's chosen on screen; starts over when the saved adapter changes
+  const base = rsSaved(u); let e = rsEdits.get(u.id);
+  if (!e || e.base !== base) rsEdits.set(u.id, e = { base, on: !!base, port: base, test: null, said: e?.said || null, wait: e?.wait || 0 });
+  return e;
+}
+const rsWant = e => e.on ? e.port : '';
+const rsChanged = e => e.on !== !!e.base || (e.on && e.port !== e.base);
+const rsEditing = () => !!(rsWork || rsGuide) || UC.units.some(u => u.rs485 && rsChanged(rsEdit(u)));
+const rsTested = e => !!e.test && !e.test.error && !!e.port && e.test.port === e.port && Date.now() - e.test.at < RS_FRESH;
+const rsOwner = (a, but) => UC.units.find(u => u.id !== but && u.rs485 && [rsSaved(u), rsWant(rsEdit(u))].some(p => p && (p === a.port || (a.socket && rsSockets.get(p) === a.socket))));
+async function rsPost(url, body, ms) {   // throws with .said for a readable reason, and .answered when the server refused. A 5xx can come after a change went through
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-PNUT': '1' }, body: JSON.stringify(body), signal: AbortSignal.timeout(ms) });
+  if (r.status === 401) { location.href = '/login'; throw Error('Sign in again.'); }
+  const d = await r.json().catch(() => null);
+  if (!r.ok) throw Object.assign(Error(typeof d?.error === 'string' && d.error || `The request failed (${r.status}).`), { said: true, answered: r.status < 500 });
+  if (!d) throw Error('No clear answer.');
+  return d;
+}
+function rsHtml(u, i) {
+  if (!u.rs485 || typeof u.rs485 !== 'object') return '';   // an older server
+  return `<div class="rs" role="group" aria-labelledby="rsTitle${i}" data-rs="${esc(u.id)}">
+    <div class="rs-top"><b id="rsTitle${i}">Connection</b><div class="sp-modes" role="group" aria-labelledby="rsTitle${i}"><button type="button" data-r="ble">Bluetooth only</button><button type="button" data-r="wired">Bluetooth + RS485</button></div></div>
+    <div class="rs-live"><div><b role="status"></b><span></span></div><button type="button" data-r="refresh" aria-label="Refresh RS485 status">Refresh</button></div>
+    <div class="rs-set"><label for="rsPort${i}">RS485 adapter</label>
+      <div class="rs-pick"><select id="rsPort${i}" aria-describedby="rsFound${i}"></select><button type="button" data-r="find">Autofind</button></div>
+      <p class="rs-note" data-r="found" id="rsFound${i}" role="status"></p>
+      <div class="rs-guide" role="group" aria-label="Identify the adapter" hidden><b></b><p role="status"></p><div class="rs-btns"><button type="button" class="primary" data-r="next"></button><button type="button" data-r="again">Start over</button><button type="button" data-r="stop">Cancel</button></div></div>
+      <div class="rs-btns" data-r="tools"><button type="button" data-r="identify">Identify by plugging it in</button><button type="button" data-r="test">Test connection</button></div>
+      <div class="rs-result" role="status" hidden></div></div>
+    <div class="rs-foot"><span data-r="why"></span><button type="button" data-r="undo">Undo</button><button type="button" class="primary" data-r="apply">Apply changes…</button></div>
+    <p class="rs-said" data-r="said" role="status"></p></div>`;
+}
+const rsRow = id => [...$('ucUnits').querySelectorAll('[data-rs]')].find(x => x.dataset.rs === id);
+const rsPart = (row, k) => row.querySelector(`[data-r="${k}"]`);
+const rsFocus = (id, ...keys) => { const row = rsRow(id); for (const k of keys) { const b = row && (k === 'select' ? row.querySelector('select') : rsPart(row, k)); if (b && !b.disabled && b.offsetWidth) return b.focus(); } };
+function rsHealth(u, e) {                // [colour, title, detail]
+  const h = u.rs485, age = h.age_s, at = typeof age === 'number' && age >= 0 ? new Date(Date.now() - age * 1000) : null;
+  const last = !at ? 'No reading yet' : `Last read ${at.toLocaleString([], { ...(age > 43200 ? { month: 'short', day: 'numeric' } : {}), hour: 'numeric', minute: '2-digit', second: '2-digit' })}`;
+  const old = rsStale ? " · The status didn't refresh, so this may be out of date" : '';
+  if (!rsSaved(u)) return ['', 'Bluetooth only', 'Add an RS485 adapter for readings from each cell and pack.'];
+  if (h.ok) return [rsStale ? '' : 'good', 'RS485 is reading', `${rsPacks(Number(h.packs) || 0)} · ${last}${old}`];
+  if (e.wait > Date.now()) return ['', 'Waiting for the first RS485 reading', `${last}${old}`];
+  return ['warn', '⚠ RS485 is not reading', `${last}. Check the adapter and its cable. Bluetooth is separate.${old}`];
+}
+function rsDraw() {
+  if (!UC) return;
+  let next = 0;
+  for (const u of UC.units) {
+    const row = rsRow(u.id); if (!row || !u.rs485) continue;
+    const e = rsEdit(u), list = rsList || [], here = rsGuide?.id === u.id, busy = !!rsWork, held = busy || !!rsGuide, mine = rsWork?.id === u.id ? rsWork.kind : '';
+    const text = (el, v) => { if (el.textContent !== v) el.textContent = v; };
+    for (const [k, on] of [['ble', false], ['wired', true]]) { const b = rsPart(row, k); b.setAttribute('aria-pressed', e.on === on); b.disabled = held; }
+
+    const live = row.querySelector('.rs-live'), [tone, title, detail] = rsHealth(u, e);
+    live.className = `rs-live ${tone}`; text(live.querySelector('b'), rsChanged(e) ? `Current: ${title}` : title); text(live.querySelector('span'), detail);   // only the title is read out, not every new time
+    rsPart(row, 'refresh').hidden = !rsSaved(u);
+
+    row.querySelector('.rs-set').hidden = !e.on;
+    const select = row.querySelector('select'), now = list.find(a => a.port === e.port);
+    const choices = [...(e.port ? [] : [['', 'Choose an adapter', false]]), ...(e.port && !now ? [[e.port, `${rsName(e.port)}${rsList ? ' (not found)' : ''}`, false]] : []),
+      ...list.map(a => { const o = rsOwner(a, u.id); return [a.port, o ? `${a.label} (used by ${o.name})` : a.label, !!o && a.port !== e.port]; })];
+    const sign = JSON.stringify(choices);
+    if (select._sign !== sign) { select._sign = sign; select.replaceChildren(...choices.map(([v, t, off]) => { const o = new Option(t, v); o.disabled = off; return o; })); }   // labels come from the USB devices: text only
+    select.value = e.port; select.disabled = held;
+    const find = rsPart(row, 'find'); find.disabled = held; text(find, mine === 'list' ? 'Searching…' : 'Autofind');
+
+    const owner = e.port && rsOwner(now || { port: e.port }, u.id), found = `${list.length} ${list.length === 1 ? 'adapter' : 'adapters'} found.`, note = rsPart(row, 'found');
+    const lost = e.port && rsList && !now, bad = !here && !busy && (rsError || owner || lost);
+    note.hidden = here; note.className = bad ? 'rs-note err' : 'rs-note';
+    text(note, mine === 'list' ? 'Looking for adapters…' : rsError ? `${rsError}${rsList ? ' The choices are from the last search.' : ''}`
+      : owner ? `${owner.name} already uses this adapter. Each unit needs its own.`
+      : lost ? `This adapter wasn't found. ${list.some(a => a.by_port) ? `Identical adapters are listed by USB port. If this unit uses one of them, apply Bluetooth only for ${u.name} first. Then choose its adapter again by USB port.` : 'Reconnect it and click Autofind, or choose another.'}`
+      : !rsList ? 'Autofind lists the USB serial adapters connected to this Pi.'
+      : !list.length ? 'No adapters found. Plug one into the Pi and click Autofind again.'
+      : now?.by_port ? 'Keep this adapter in the same USB port. If you move it, choose it again.'
+      : e.port ? found : list.every(a => rsOwner(a, u.id)) ? `${found} ${list.length === 1 ? "It's used by another unit." : 'All are used by other units.'}`
+      : `${found} Choose the one wired to this unit. Not sure? Identify it by plugging it in.`);
+
+    rsPart(row, 'tools').hidden = here; rsPart(row, 'identify').disabled = held;
+    const test = rsPart(row, 'test'); test.disabled = held || !e.port || !!owner || !!lost; text(test, mine === 'test' ? 'Testing…' : 'Test connection');
+    const guide = row.querySelector('.rs-guide'); guide.hidden = !here; if (here) rsGuideDraw(u, guide);
+
+    const ok = rsTested(e), out = row.querySelector('.rs-result'), t = e.test && e.test.port === e.port ? e.test : null;
+    if (ok) next = Math.min(next || Infinity, e.test.at + RS_FRESH - Date.now());
+    const res = mine === 'test' ? ['busy', 'Testing the connection…', 'This takes up to 10\u00a0seconds. The Pi only listens.']
+      : !t || !e.on ? null : t.error ? ['bad', 'The test found a problem', t.error]
+      : ok ? ['', `✓ Readings received · ${rsPacks(t.packs)}`, `The test can't tell which unit the adapter is wired to. Check that the pack count and the cable match ${u.name}.`]
+      : ['busy', 'This test has expired', 'Test the connection again before you apply it.'];
+    const inner = res ? `<b>${esc(res[1])}</b><p>${esc(res[2])}</p>` : '';
+    out.hidden = !res || here; out.className = `rs-result ${res?.[0] || ''}`; if (out._html !== inner) out.innerHTML = out._html = inner;
+
+    const changed = rsChanged(e), ready = changed && !held && (!e.on || (ok && !owner && !lost));
+    row.querySelector('.rs-foot').hidden = !changed || here;
+    rsPart(row, 'apply').disabled = !ready; rsPart(row, 'undo').disabled = held;
+    text(rsPart(row, 'why'), !e.on ? 'Not applied yet. RS485 stays on until you apply this.' : !e.port ? 'Choose an adapter, then test it.' : ok ? 'Tested, not applied yet.' : 'Not applied yet. Test the connection first.');
+    const said = rsPart(row, 'said'); said.className = `rs-said ${e.said?.[1] ? 'sp-ok' : 'sp-bad'}`; text(said, e.said?.[0] || '');
+  }
+  clearTimeout(rsTimer); if (next) rsTimer = setTimeout(rsDraw, next + 50);
+}
+function rsRead(d) {                     // check the list before any of it reaches the page
+  const seen = new Set(), names = new Map();
+  const list = d.adapters.map(x => {
+    const socket = x?.socket || (x?.by_port === true ? x.port : '');
+    if (typeof x?.port !== 'string' || !RS_PORT.test(x.port) || seen.has(x.port)) throw Error();
+    if (socket && (typeof socket !== 'string' || !RS_PORT.test(socket) || seen.has(`at ${socket}`))) throw Error();
+    seen.add(x.port).add(`at ${socket || x.port}`);
+    const a = { port: x.port, label: rsPlain(x.label) || x.port.split('/').pop(), by_port: x.by_port === true, socket };
+    names.set(a.label, (names.get(a.label) || 0) + 1); return a;
+  });
+  for (const a of list) if (names.get(a.label) > 1) a.label += ` (${a.port.split('/').pop()})`;   // never two choices that read the same
+  return list;
+}
+async function rsSearch(id) {            // the new list, or null with rsError set
+  const me = rsWork = { id, kind: 'list' }; let list = null; rsError = ''; rsDraw();
+  try {
+    const d = await rsPost('/api/setup/rs485', { action: 'list' }, 20000);
+    try { list = rsRead(d); } catch (x) { throw Object.assign(Error("The adapter list from the Pi couldn't be read."), { said: true }); }
+  } catch (x) { rsError = x.said ? x.message : "The Pi didn't answer. Try again."; }
+  if (rsWork === me) rsWork = null;
+  if (!list) return null;
+  for (const e of rsEdits.values()) {    // a test only counts for the adapter that was there: not after it left or moved
+    const now = e.test && list.find(a => a.port === e.test.port), was = e.test && rsSockets.get(e.test.port);
+    if (e.test && (!now || (was && now.socket && now.socket !== was))) e.test = null;
+  }
+  for (const a of list) { rsNames.set(a.port, a.label); if (a.socket) rsSockets.set(a.port, a.socket); }
+  return rsList = list;
+}
+async function rsFind(id) {
+  if (rsWork || rsGuide || ucOp) return;
+  await rsSearch(id); rsDraw(); if (document.activeElement === document.body) rsFocus(id, 'find');   // it was disabled during the search
+}
+async function rsTest(id) {
+  const u = rsUnit(id), e = u && rsEdit(u), port = e?.port; if (!port || rsWork || rsGuide || ucOp) return;
+  const me = rsWork = { id, kind: 'test' }; e.test = e.said = null; rsDraw(); let test;
+  const from = Date.now();               // the Pi's 5 minutes can't start before this
+  try {
+    const d = await rsPost('/api/setup/rs485', { action: 'test', id, port, previous: e.base }, 20000);
+    if (d.ok !== true || !Number.isInteger(d.packs)) throw Error();
+    test = { port, at: from, packs: d.packs };
+  } catch (x) { test = { port, at: from, error: x.said ? x.message : "The test didn't finish. Try again." }; }
+  if (rsWork === me) rsWork = null;
+  if (e.port === port) e.test = test;
+  rsDraw(); if (document.activeElement === document.body) rsFocus(id, test.error ? 'test' : 'apply', 'test');
+}
+
+// identify one adapter: list what's connected without it, then list again once it's plugged in
+function rsGuideDraw(u, box) {
+  const g = rsGuide, busy = !!rsWork, p = box.querySelector('p'), next = rsPart(box, 'next');
+  const [title, text, label] = {
+    unplug: ['Step 1 of 3: Unplug', `Unplug the USB end of the adapter for ${u.name} from the Pi, if it's plugged in. Leave the adapters for other units connected.${rsSaved(u) ? " This unit's RS485 readings stop until it's plugged back in." : ''}`, "It's unplugged"],
+    plug: ['Step 2 of 3: Plug in', `Plug the USB end of the adapter for ${u.name} into the Pi. The Pi only sees the USB end, so check that the other end is wired to this unit.`, g.note ? 'Check again' : "It's plugged in"],
+    found: ['Step 3 of 3: Confirm', `New adapter: ${g.hit?.label}. Choose it for ${u.name}? You can test it before anything changes.`, `Choose for ${u.name}`],
+    stop: ["Couldn't identify the adapter", '', ''],
+  }[g.step], full = busy ? 'Looking for adapters…' : g.note || text;
+  box.querySelector('b').textContent = title; p.className = g.note && !busy ? 'err' : ''; if (p.textContent !== full) p.textContent = full;
+  next.hidden = g.step === 'stop'; next.textContent = label; next.disabled = busy;
+  rsPart(box, 'again').hidden = g.step === 'unplug'; rsPart(box, 'again').disabled = busy;
+}
+function rsGuideStart(id) { if (rsWork || ucOp) return; rsGuide = { id, step: 'unplug', base: null, hit: null, note: '' }; rsDraw(); rsFocus(id, 'next'); }
+async function rsGuideNext(id) {
+  const g = rsGuide, u = rsUnit(id); if (!g || g.id !== id || !u || rsWork || ucOp) return;
+  if (g.step === 'found') { const e = rsEdit(u); rsGuide = null; if (e.port !== g.hit.port) { e.port = g.hit.port; e.test = null; } e.said = null; rsDraw(); return rsFocus(id, 'test', 'select'); }
+  g.note = '';
+  const list = await rsSearch(id);
+  if (rsGuide === g) {                   // not cancelled in the meantime
+    if (!list) { g.note = `${rsError} Nothing was changed.`; rsError = ''; }
+    else if (g.step === 'unplug') { g.base = list.map(rsKey); g.step = 'plug'; }
+    else {
+      const keys = list.map(rsKey), added = list.filter(a => !g.base.includes(rsKey(a))), owner = added[0] && rsOwner(added[0], id), stop = t => { g.step = 'stop'; g.note = t; };
+      if (g.base.some(k => !keys.includes(k))) stop('Another adapter was unplugged or moved in the meantime. Leave the other adapters where they are and start over.');
+      else if (!added.length) g.note = "No new adapter found. Check that it's plugged into the Pi, wait a few seconds and check again. If it was already plugged in at step 1, start over.";
+      else if (added.length > 1) stop(`${added.length} new adapters found. Start over, and plug in only the one for this unit.`);
+      else if (owner) stop(`${owner.name} already uses this adapter. Leave the adapter for ${owner.name} connected and start over with the one for ${u.name}.`);
+      else { g.step = 'found'; g.hit = added[0]; }
+    }
+  }
+  rsDraw(); if (rsGuide === g && document.activeElement === document.body) rsFocus(id, 'next', 'again');
+}
+
+// One confirmation for anything that changes the saved setup. run() does the request and throws when it's refused.
+function rsAsk({ title, html, tick, go, danger, run, after }) {
+  const d = document.createElement('dialog'); d.className = 'map rs-ask'; d.setAttribute('aria-labelledby', 'rsAskTitle');
+  d.innerHTML = `<form novalidate><h4 id="rsAskTitle">${title}</h4>${html}${tick ? `<label><input type="checkbox"> <span>${tick}</span></label>` : ''}<div class="err" role="alert"></div>
+    <div class="btns"><button type="button" data-x="no">Cancel</button><button class="${danger ? 'danger' : 'primary'}" data-x="go">${go}</button></div></form>`;
+  $('unitConfig').append(d);
+  const no = d.querySelector('[data-x=no]'), yes = d.querySelector('[data-x=go]'), box = d.querySelector('input'), out = d.querySelector('.err'); let busy = false, gone = false;
+  const close = () => { if (gone) return; gone = true; if (d.open) d.close(); d.remove(); after(); };
+  no.onclick = d.onclose = close; d.oncancel = e => { if (busy) e.preventDefault(); };
+  if (box) box.onchange = () => { box.removeAttribute('aria-invalid'); out.textContent = ''; };
+  d.querySelector('form').onsubmit = async e => {
+    e.preventDefault(); if (busy || ucOp) return;
+    if (box && !box.checked) { box.setAttribute('aria-invalid', 'true'); out.textContent = 'Tick the box to continue.'; return box.focus(); }
+    const op = ucBegin(); busy = no.disabled = yes.disabled = true; if (box) box.disabled = true; out.textContent = ''; yes.textContent = 'Working…';
+    let why = '';
+    try { await run(op); } catch (x) { if (x.answered) why = x.message; }
+    ucEnd(op);
+    if (!why) return close();
+    busy = no.disabled = yes.disabled = false; if (box) box.disabled = false; yes.textContent = go.replace(/<[^>]*>/g, ''); out.textContent = why; no.focus();
+  };
+  d.showModal(); (box || no).focus();
+}
+async function rsReload(op) {            // take the saved state without losing names or codes being edited. False when it didn't load
+  try {
+    const d = await ucCall(); if (ucOp !== op) return false;
+    const dirty = ucDirty(); UC.pending = d.pending;
+    if (!ucMapTake(d)) { if (dirty) ucSay('The saved settings changed since you started editing.', false, true); else ucFill(d); }
+    return true;
+  } catch (x) { rsStale = true; return false; }
+}
+function rsApply(id) {
+  const u = rsUnit(id), e = u && rsEdit(u); if (!u || rsWork || rsGuide || ucOp || !rsChanged(e)) return;
+  const port = rsWant(e), was = e.base; if (e.on && !rsTested(e)) return rsDraw();   // no adapter chosen, or not tested: never read as a removal
+  const name = esc(u.name), edits = ucDirty() ? "<p>Your unsaved names and codes stay on the page. This doesn't save them.</p>" : '';
+  const rows = `<dl><dt>Now</dt><dd>${was ? esc(rsName(was)) : 'Bluetooth only'}</dd><dt>New</dt><dd><b>${port ? esc(rsName(port)) : 'Bluetooth only'}</b></dd>${port ? `<dt>Test</dt><dd>${rsPacks(e.test.packs)}</dd>` : ''}</dl>`;
+  rsAsk({
+    title: !port ? `Remove RS485 from ${name}?` : was ? `Replace the RS485 adapter for ${name}?` : `Add RS485 to ${name}?`,
+    html: rows + (port ? `<p>The Pi tests the adapter again before it saves.${was ? ' It stops using the current adapter for this unit.' : ''}</p><div class="uc-box warn"><b>The charge estimate starts over</b><p>This is the Pi's own estimate for ${name}, separate from the charge the unit reports. It needs a new full charge as its reference.</p></div>`
+      : '<div class="uc-box warn"><b>Cell and pack readings stop</b><p>Bluetooth keeps working, and history stays. You can add an adapter again later.</p></div>') + edits,
+    tick: port ? `I checked that this adapter is wired to ${name}.` : '', go: !port ? 'Remove RS485' : was ? 'Replace adapter' : 'Add adapter', danger: !port,
+    run: async op => {
+      const s = rsEdits.get(id); let d;
+      try {
+        d = await rsPost('/api/setup/rs485', { action: 'apply', id, port, previous: was, acknowledge: true }, 60000);
+        if (d.ok !== true) throw Error();
+      } catch (x) {
+        s.test = null;                    // the Pi accepts each test once
+        s.said = [x.answered ? x.message : "No clear answer, so this change may or may not be saved. Check the status above before you try again.", false];
+        await rsReload(op); rsDraw(); return;
+      }
+      for (const other of rsEdits.values()) other.test = null;   // the Pi drops every test after a change
+      const now = rsUnit(id); now.rs485 = { port, ok: false, age_s: null, packs: Number(d.packs) || 0 };   // until the status loads
+      s.wait = Date.now() + 45000; s.said = [port ? `Saved. ${rsPacks(Number(d.packs) || 0)} during the check.` : 'Saved. This unit now uses Bluetooth only.', true];
+      rsEdit(now); await rsReload(op); rsDraw(); loadAudit();
+    },
+    after: () => { rsDraw(); rsFocus(id, 'apply', 'test', 'refresh', 'ble', 'wired'); },
+  });
+}
+function ucRetire(id, old) {
+  const u = rsUnit(id); if (!u || ucOp || !(u.legacy_nut_ids || []).includes(old) || !ucCanRetire(u, old) || ucUsed(u, old)) return;
+  const now = (u.nut_ids || []).find(x => ucGroup(x) === ucGroup(old)), code = `<code>${esc(old)}</code>`;
+  rsAsk({
+    title: `Remove previous NUT ID ${code}?`,
+    html: `<div class="uc-box warn"><b>Move every client first, including offline ones</b><p>A client that still uses ${code} won't be able to read ${esc(u.name)} or get its shutdown signal. This page only shows clients that are logged in right now.</p></div>
+      ${now ? `<dl><dt>Remove</dt><dd>${code}</dd><dt>Use instead</dt><dd><code>${esc(now)}</code></dd></dl>` : ''}<p>Only this ID is removed. Other IDs keep working.</p>`,
+    tick: `No client uses ${code} anymore, including any that are switched off.`, go: `Remove ${esc(old)}`, danger: true,
+    run: async op => {
+      try { const d = await rsPost('/api/setup/retire', { id, nut_id: old, revision: UC.revision, acknowledge: true }, 20000); if (d.ok !== true) throw Error(); }
+      catch (x) {
+        if (x.answered) { await rsReload(op); throw x; }
+        ucSay(await rsReload(op) ? (rsUnit(id)?.legacy_nut_ids?.includes(old) ? `No clear answer. ${old} is still listed.` : `${old} was removed.`) : `No clear answer, so ${old} may or may not be removed.`, false, true); return;
+      }
+      const row = rsUnit(id); row.legacy_nut_ids = row.legacy_nut_ids.filter(x => x !== old); ucIdsDraw();
+      ucSay(`${old} was removed.`, true); await rsReload(op); loadAudit();
+    },
+    after: () => { const row = [...$('ucUnits').querySelectorAll('[data-ids]')].find(x => x.dataset.ids === id); ([...row?.querySelectorAll('[data-retire]') || []].find(b => b.dataset.retire === old) || row?.querySelector('button'))?.focus(); },
+  });
+}
+$('ucUnits').addEventListener('click', async e => {
+  const old = e.target.closest('[data-retire]'); if (old) return ucRetire(old.dataset.of, old.dataset.retire);
+  const b = e.target.closest('[data-rs] button[data-r]'); if (!b || ucOp) return;
+  const id = b.closest('[data-rs]').dataset.rs, u = rsUnit(id), s = rsEdit(u), k = b.dataset.r;
+  if (k === 'ble' || k === 'wired') { s.on = k === 'wired'; s.said = null; rsDraw(); if (s.on && !rsList && !s.port) rsFind(id); }
+  else if (k === 'undo') { rsEdits.delete(id); rsDraw(); rsFocus(id, 'ble', 'wired'); }
+  else if (k === 'find') rsFind(id);
+  else if (k === 'identify' || k === 'again') rsGuideStart(id);
+  else if (k === 'next') rsGuideNext(id);
+  else if (k === 'stop') { rsGuide = null; rsDraw(); rsFocus(id, 'identify', 'select'); }
+  else if (k === 'test') rsTest(id);
+  else if (k === 'apply') rsApply(id);
+  else if (k === 'refresh') { b.textContent = 'Refreshing…'; b.disabled = true; await ucMapCheck(); b.textContent = 'Refresh'; b.disabled = false; if (document.activeElement === document.body) b.focus(); }
+});
+$('ucUnits').addEventListener('change', e => {
+  const row = e.target.closest('[data-rs]'); if (!row || e.target.tagName !== 'SELECT') return;
+  const s = rsEdit(rsUnit(row.dataset.rs)); s.port = e.target.value; s.test = s.said = null; rsDraw();
+});
 function ucCollect() {                   // the edited fields, or null with each problem marked
   $('ucForm').querySelectorAll('[aria-invalid]').forEach(e => spUnfail(e.id));
   const now = ucNow(), seen = new Map();
@@ -892,7 +1233,7 @@ const ucGroup = id => id.slice(id.lastIndexOf('-') + 1);   // codes and group ID
 function ucReviewShow(d) {               // d: what the server would save
   const cell = (label, html, cls = '') => `<td data-l="${label}"${cls && ` class="${cls}"`}>${html}</td>`;
   const table = (heads, rows) => `<table class="uc-cmp"><tr>${heads.map(h => `<th scope="col">${h}</th>`).join('')}</tr>${rows.map(r => `<tr>${r}</tr>`).join('')}</table>`;
-  const names = [], ids = []; let moved = 0;
+  const names = [], ids = []; let moved = 0, ends = 0;
   const diff = (what, a, b) => { if (a !== b) names.push(cell('Setting', what) + cell('Current', esc(a)) + cell('New', `<b>${esc(b)}</b>`)); };
   diff('Location name', UC.location.name, d.location.name); diff('Location code', UC.location.code, d.location.code);
   for (const u of d.units) {
@@ -900,13 +1241,13 @@ function ucReviewShow(d) {               // d: what the server would save
     diff(`Name of ${esc(old.name)}`, old.name, u.name); diff(`Short code of ${esc(old.name)}`, old.short_code || old.id, u.short_code || u.id);
     for (const was of old.nut_ids || []) {
       const now = (u.nut_ids || []).find(x => ucGroup(x) === ucGroup(was)), same = now === was;
-      if (!same) moved++;
+      if (!same) { moved++; if (!(u.legacy_nut_ids || []).includes(was)) ends++; }
       ids.push(cell('Unit', esc(u.name)) + cell('Current ID', `<code>${esc(was)}</code>`) + cell('New ID', same ? 'No change' : `<code>${esc(now || '–')}</code>`, same ? 'same' : 'new') +
         cell('After saving', same ? 'Stays in use' : (u.legacy_nut_ids || []).includes(was) ? 'Keeps working as an alias' : '<b>Stops working</b>', 'after'));
     }
   }
   const older = d.units.flatMap(u => (u.legacy_nut_ids || []).filter(x => !(UC.units.find(o => o.id === u.id)?.nut_ids || []).includes(x)));
-  $('ucWarn').innerHTML = moved ? `<div class="uc-box warn"><b>⚠ NUT clients won't switch by themselves</b><p>Clients keep connecting with the ID in their own settings. The current IDs keep working as aliases, so you can move clients one at a time: change the ID in each client's settings, then restart its NUT client.</p><p>Current IDs stay reserved for their unit. Another unit can't use them.</p></div>`
+  $('ucWarn').innerHTML = moved ? `<div class="uc-box warn"><b>⚠ NUT clients won't switch by themselves</b><p>Clients keep connecting with the ID in their own settings. ${ends ? 'Some current IDs stop working when you save. They\'re marked below.' : 'The current IDs keep working as aliases, so you can move clients one at a time.'} To move a client, change the ID in its settings, then restart its NUT client.</p><p>Current IDs stay reserved for their unit. Another unit can't use them.</p></div>`
     : `<div class="uc-box"><b>No NUT IDs change</b><p>Your NUT clients need no changes.</p></div>`;
   $('ucDiff').innerHTML = `<h4>Names and codes</h4>${table(['Setting', 'Current', 'New'], names)}` + (ids.length ? `<h4>NUT IDs</h4>${table(['Unit', 'Current ID', 'New ID', 'Current ID after saving'], ids)}` : '') +
     (older.length ? `<div class="uc-nut" style="margin:0 0 16px"><span>From earlier changes, still working</span><div class="uc-list uc-old">${older.map(x => `<code>${esc(x)}</code>`).join('')}</div></div>` : '') +

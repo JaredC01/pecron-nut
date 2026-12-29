@@ -42,7 +42,7 @@ def validate(cfg, obj):
             raise ValueError("Refresh the unit list and try again.")
         current = code(row.get("short_code"))
         aliases = row.get("aliases")
-        if not isinstance(aliases, list) or len(aliases) > 32:
+        if not isinstance(aliases, list) or len(aliases) > 256:
             raise ValueError("This unit cannot retain any more previous codes.")
         codes = [current, *map(code, aliases)]
         if uid not in codes or len(set(codes)) != len(codes):
@@ -50,8 +50,36 @@ def validate(cfg, obj):
         for prefix in codes:
             if owners.setdefault(prefix.upper(), uid) != uid:
                 raise ValueError("That code is in use or reserved by another unit's previous NUT connections.")
-        result["units"].append(dict(id=uid, name=name(row.get("name")), short_code=current, aliases=aliases))
+        clean = dict(id=uid, name=name(row.get("name")), short_code=current, aliases=aliases)
+        retired = row.get("retired", [])
+        known = legacy_ids(cfg, u, clean)
+        if (not isinstance(retired, list) or not all(isinstance(n, str) for n in retired)
+                or len(set(retired)) != len(retired) or not set(retired) <= set(known)):
+            raise ValueError("Invalid retired NUT IDs.")
+        if retired:
+            clean["retired"] = sorted(retired)
+        # Fully retired prefixes stay reserved to their original unit, but free a live slot.
+        active = {n.split("-", 1)[0] for n in set(known) - set(retired)}
+        if len(active if known else aliases) > 32:
+            raise ValueError("This unit cannot retain any more previous codes.")
+        result["units"].append(clean)
     return result
+
+
+def legacy_ids(cfg, unit, row):
+    groups = unit.get("thresholds", cfg["thresholds"])["groups"] if cfg["nut"]["enabled"] else []
+    retired = set(row.get("retired", []))
+    return [f"{c}-{g['name']}" for c in row["aliases"] for g in groups
+            if f"{c}-{g['name']}" not in retired]
+
+
+def retire(cfg, current, uid, nut_id):
+    obj = validate(cfg, current)
+    for unit, row in zip(cfg["units"], obj["units"]):
+        if row["id"] == uid and nut_id in legacy_ids(cfg, unit, row):
+            row.setdefault("retired", []).append(nut_id)
+            return validate(cfg, obj)
+    raise ValueError("Only previous NUT IDs can be removed.")
 
 
 def read(cfg, path):
@@ -78,5 +106,6 @@ def propose(cfg, current, body):
             raise ValueError("Only names and codes can change here.")
         # Never allow a former public ID to be assigned to another physical unit.
         aliases = [c for c in [old["short_code"], *old["aliases"]] if c != new["short_code"]]
-        proposed["units"].append(dict(new, aliases=aliases))
+        retired = [n for n in old.get("retired", []) if n.split("-", 1)[0] != new["short_code"]]
+        proposed["units"].append(dict(new, aliases=aliases, retired=retired))
     return validate(cfg, proposed)

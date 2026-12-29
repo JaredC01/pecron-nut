@@ -129,16 +129,51 @@ def _seq(st, n_clients):
             "flickers": sd.get("wait_restarts") or 0}
 
 
+def _pack_number(pack):
+    addr = (pack.get("addr") or pack.get("name") or "").upper()
+    if addr in ("FF", "HOST"):
+        return -1
+    if len(addr) == 2 and all(c in "0123456789ABCDEF" for c in addr):
+        return int(addr, 16)
+    if addr.startswith("EB ") and len(addr) <= 6 and addr[3:].isdecimal() and int(addr[3:]) < 255:
+        return int(addr[3:])
+    return 256
+
+
+def _pack_label(pack):
+    """Translate a raw RS485 name only for display. Stored names key the charge history."""
+    name = pack.get("name") or pack.get("addr") or "Pack"
+    number = _pack_number(pack)
+    if number == -1:
+        return "HOST"
+    if number < 255 and name.upper() == (pack.get("addr") or name).upper():
+        return f"EB {number}"
+    return name
+
+
+def _cell_packs(packs):
+    # The existing frame fits three groups. Keep the host and both extrema
+    # so the displayed minimum and spread cover larger installations too.
+    ordered = sorted(packs, key=_pack_number)
+    if len(ordered) <= 3:
+        return ordered
+    low = min(ordered, key=lambda p: min(p["cells"]))
+    high = max(ordered, key=lambda p: max(p["cells"]))
+    priority = [ordered[0], low, high, *ordered]
+    selected = {p.get("addr") or p["name"]: p for p in priority}
+    return sorted(list(selected.values())[:3], key=_pack_number)
+
+
 def to_dash_state(st, cfg):
     bat, pw, links = st["battery"], st["power"], st["links"]
     packs = [p for p in st["packs"] if p.get("cells")]
     bar = cfg.get("display", {})
     thr = st.get("thresholds", {})
-    temps = [(max(p["temps_c"]), p["name"].lower()) for p in packs if p.get("temps_c")]
+    temps = [(max(p["temps_c"]), _pack_label(p)) for p in packs if p.get("temps_c")]
     if st["temps"].get("inverter") is not None:
         temps.append((st["temps"]["inverter"], "inverter"))
     hot = max(temps) if temps else (None, "")
-    host = packs[0] if packs else None
+    visible = _cell_packs(packs)
     # the header chip says "ONLINE · GRID", which only Bluetooth can tell: its age decides the stale chip
     # (Audit 2026-12-21: fresh RS485 alone kept claiming a live grid with Bluetooth gone)
     newest = links["ble"]["age_s"]
@@ -151,9 +186,13 @@ def to_dash_state(st, cfg):
         last_out = f"{lo['ts'][5:10].replace('-', '/')} {lo['ts'][11:16]}  ·  {secs // 60} m {secs % 60:02d} s"
     out = st.get("outage")
     ble_host = bat.get("ble_host") or {}
-    ble_rows = [("Host", ble_host.get("host_packet_voltage", 0), ble_host.get("host_packet_current", 0),
+    ble_rows = [("HOST", ble_host.get("host_packet_voltage", 0), ble_host.get("host_packet_current", 0),
                  ble_host.get("host_packet_temp", 0), ble_host.get("host_packet_electric_percentage", 0))]
-    for p in bat.get("ble_packs", []):
+    def ble_order(p):
+        n = p.get("charging_pack_num")
+        return n if type(n) is int else float("inf")
+
+    for p in sorted(bat.get("ble_packs", []), key=ble_order):
         ble_rows.append((f"EB {p.get('charging_pack_num', '?')}", p["charging_pack_voltage"], p["charging_pack_current"],
                          p["charging_pack_temp"], p["charging_pack_battery"]))
     nut_txt, n_clients = _nut_footer(st)
@@ -180,9 +219,9 @@ def to_dash_state(st, cfg):
         "batt_a": -st["pack_current_a"] if st.get("pack_current_a") is not None else 0,
         "ups_mode": st["grid"].get("ups_mode"),
         "max_temp_c": hot[0] if hot[0] is not None else "--", "max_temp_where": hot[1],
-        "cells": [(p["name"], [c / 1000 for c in p["cells"]]) for p in packs[:3]] or None,
-        "pack_info": [f"{p['pack_mv'] / 1000:.1f} V  {-p['cur_a']:+.1f} A  {max(p['temps_c'])} °C" for p in packs[:3]],
-        "packs": ble_rows,
+        "cells": [(_pack_label(p), [c / 1000 for c in p["cells"]]) for p in visible] or None,
+        "pack_info": [f"{p['pack_mv'] / 1000:.1f} V  {-p['cur_a']:+.1f} A  {max(p['temps_c'])} °C" for p in visible],
+        "packs": ble_rows[:3],  # a fourth Bluetooth row would overwrite the footer
         "cell_min_v": (bat["cell_min"] or 0) / 1000,
         "hosts_up": None, "hosts_total": None,
         "links": [(label, _age_txt(links[k]["age_s"]), links[k]["ok"])
@@ -213,6 +252,7 @@ def unit_state(st, cfg):
         to_cut = round(plan["to_first_h"] * 60 + (first["wh"] - plan["cut_wh"]) / plan["net_cells_w"] * 60)
     bat = st["battery"]
     low = bat.get("low") or {}
+    low_pack = next((p for p in st["packs"] if p["name"] == low.get("pack")), {"name": low.get("pack")})
     a = u.get("batt_a") or 0
     partner = (st.get("charging") or {}).get("source") == "other"
     u.update(
@@ -221,7 +261,7 @@ def unit_state(st, cfg):
         tick=(first["wh"] / full) if first and full else None,
         first_label=_stage_label(first) if first else "Stage",
         min_to_cut=to_cut,
-        low_at=f"{low['pack']} #{low['cell']}" if low.get("pack") else None,
+        low_at=f"{_pack_label(low_pack)} #{low['cell']}" if low.get("pack") else None,
         spread_mv=round(bat["cell_max"] - bat["cell_min"]) if bat.get("cell_max") is not None and bat.get("cell_min") is not None else None,
         batt_txt=(f"{'+' if a >= 0 else '−'}{abs(a):.1f} A " + ("from partner" if partner and a > 0.2 else
                   "charging" if a > 0.2 else "discharging" if a < -0.2 else "idle")),

@@ -1,6 +1,7 @@
 """Live state of one site: latest readings, derived values, events, minute history."""
 
 import math
+from contextlib import nullcontext
 import shutil
 import socket
 import subprocess
@@ -101,6 +102,8 @@ class State:
             practice.refresh(cfg, startup=True)
         self.rs_enabled = cfg.get("rs485", {}).get("enabled", "rs485" in cfg) is True
         self.lock = threading.Lock()
+        # Only standalone monitors can switch readers while running.
+        self.reader_lock = threading.RLock() if cfg.get("monitor_only") is True else nullcontext()
         self.packs = {}            # addr -> latest decoded RS485 record (+ "t")
         self.ble = {}              # latest BLE fields
         self.ble_t = None
@@ -148,8 +151,9 @@ class State:
         if src == "ble":
             if self.shutdown and self.grid() is not True:
                 self.shutdown.interrupt_grid()
-            self._check_grid()
-            self._check_charge()
+            with self.reader_lock:
+                self._check_grid()
+                self._check_charge()
 
     def on_event(self, etype, detail):
         """Best effort: a full disk or a locked database must never break the safety logic that logs the event."""
@@ -659,6 +663,10 @@ class State:
 
     # ---- full status for the API
     def status(self):
+        with self.reader_lock:
+            return self._status()
+
+    def _status(self):
         t = time.time()
         charging, outage = self.charging, self.outage   # the Bluetooth thread may clear them meanwhile (Neon QA)
         bv, src = self.batt_v()
@@ -735,6 +743,7 @@ class State:
             "ac_job": self.acjobs.view(self.cfg["unit"]["id"]) if getattr(self, "acjobs", None) else None,
             "links": {
                 "rs485": {"age_s": round(rs_age, 1) if rs_age is not None else None,
+                          "generation": (self.cfg.get("rs485") or {}).get("generation"),
                           "ok": self.fresh(self.rs485_m, RS485_STALE_S),
                           **({k: v for k, v in rs.stats.items() if k not in ("polled", "answered")} if rs else {}),
                           "polled": sorted(rs.stats["polled"]) if rs else [],

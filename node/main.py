@@ -17,6 +17,7 @@ from pathlib import Path
 import yaml
 
 import acjob
+import standalone_admin
 import nutd
 import unit_identity
 import units as unitcfg
@@ -40,11 +41,15 @@ class Unit:
         self.readers = []
         if self.state.rs_enabled:
             self.state.charge = ChargeCounter(ucfg, ucfg["data_dir"])
-            if not self.state.charge.load():
+            # Raw records predate the current adapter and cannot establish a new anchor.
+            if not self.state.charge.load() and not ucfg["rs485"].get("generation"):
                 n = self.state.charge.replay(tick=lambda: sd_notify("WATCHDOG=1"))
                 self.state.charge.save()
                 print(f"{now_iso()} {self.id}: charge estimate rebuilt from {n} raw RS485 records", flush=True)
-            self.readers.append(RS485Reader(ucfg["rs485"], self.state.on_record, self.state.on_event, stop))
+            if ucfg.get("monitor_only") is True:
+                self.readers.append(standalone_admin.reader(self.state, ucfg["rs485"]))
+            else:
+                self.readers.append(RS485Reader(ucfg["rs485"], self.state.on_record, self.state.on_event, stop))
         if ucfg.get("ble", {}).get("enabled", True):
             ble_cfg = dict(ucfg["ble"], monitor_only=ucfg.get("monitor_only") is True)
             self.readers.append(BLEReader(ble_cfg, self.state.on_record, self.state.on_event, stop))
@@ -72,6 +77,10 @@ class StandaloneNames:
         self.failed = False
 
     def refresh(self):
+        with nutd.admission:
+            self._refresh()
+
+    def _refresh(self):
         if self.display is not None:
             try:
                 enabled = self.display.is_file()
@@ -93,7 +102,8 @@ class StandaloneNames:
                     with u.state.lock:
                         u.cfg["site"] = dict(self.cfg["site"], **data["location"])
                         u.cfg["unit"] = dict(u.cfg["unit"], name=row["name"], short_code=row["short_code"],
-                                             nut_aliases=row["aliases"], identity_revision=revision)
+                                             nut_aliases=row["aliases"], retired_nut_ids=row.get("retired", []),
+                                             identity_revision=revision)
                 self.revision = revision
             self.failed = False
         except (OSError, ValueError, KeyError, TypeError, RecursionError):
@@ -103,7 +113,7 @@ class StandaloneNames:
 
 
 def nut_provider(units):
-    """A former short code always serves exactly the same stage as its replacement."""
+    """An active alias serves exactly the same stage as its replacement."""
     def provide():
         out = {}
         for u in units:
@@ -111,7 +121,9 @@ def nut_provider(units):
             for name, entry in u.state.nut_view().items():
                 out[f"{meta.get('short_code', u.id)}-{name}"] = entry
                 for alias in meta.get("nut_aliases", []):
-                    out[f"{alias}-{name}"] = dict(entry, alias=True)
+                    key = f"{alias}-{name}"
+                    if key not in meta.get("retired_nut_ids", ()):
+                        out[key] = dict(entry, alias=True)
         return out
     return provide
 
@@ -172,6 +184,8 @@ def main(path):
         names.refresh()
     for u in units:
         u.start()
+    if names:
+        standalone_admin.start(path, names, stop)
     threading.Thread(target=start_nut, args=(units, cfg, nut_ok, stop), daemon=True, name="nut-start").start()
     jobs = verifier = None
     if cfg.get("monitor_only") is not True:
@@ -190,7 +204,8 @@ def main(path):
             ok = True
             for u in units:
                 try:
-                    u.state.tick()
+                    with u.state.reader_lock:
+                        u.state.tick()
                 except Exception as e:
                     ok = False
                     print(f"{now_iso()} {u.id}: tick error {e!r}", flush=True)
@@ -228,7 +243,11 @@ def main(path):
     print(f"{now_iso()} pecron-node serving on {host}:{http.get('port', 8080)}"
           f"{f' + https :{hport}' if len(servers) > 1 else ''} · units {', '.join(u.id for u in units)}", flush=True)
     srv.serve_forever()
+    stop.set()
     for u in units:
+        with u.state.reader_lock:
+            if "rs485" in u.state.readers:
+                u.state.readers["rs485"].stop.set()
         u.state.on_event("node_stop", {})
     for u in units:
         for r in u.readers:

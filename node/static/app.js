@@ -16,6 +16,50 @@ const practiceAc = () => monitorOnly() && S.shutdown?.armed?.ac !== true;
 // The switch reads off while output is measured (AC) or watts flow (DC). Both facts are shown; neither one is taken as the state.
 const acClash = () => S?.switches?.ac_conflict === true, dcClash = () => S?.switches?.dc_conflict === true;
 const clashBox = text => `<div style="border-left:4px solid var(--warning);background:var(--surface-2);border-radius:4px;padding:8px 12px;margin-top:8px;font-size:13px">${text}</div>`;
+// ---------- battery pack names: display only ----------
+// The node's names stay the keys for history, charge, options and exports. A standalone setup names a pack by its
+// bus address ('00', 'FF'); a full setup sends 'HOST', 'EB 0'. Addresses are hexadecimal; FF is the host battery.
+const busAddr = v => { const s = String(v ?? '').trim(); return /^[0-9a-f]{2}$/i.test(s) ? parseInt(s, 16) : null; };
+function busName(v) {
+  const s = String(v ?? '').trim(), eb = /^EB (\d{1,3})$/i.exec(s);
+  return /^host$/i.test(s) ? 255 : eb ? (+eb[1] < 255 ? +eb[1] : null) : busAddr(s);
+}
+// A pack is a status entry, or a name looked up in packs (history may hold names that aren't live any more).
+const packOf = (p, packs) => p && typeof p === 'object' ? p : (packs || []).find(x => x?.name === p) || { name: p };
+// Bus number: 255 = host, 0 and up = expansion, null = unknown. The address decides; only entries without one go by name.
+function packBus(p, packs = S?.packs) { p = packOf(p, packs); return p.addr == null || p.addr === '' ? busName(p.name) : busAddr(p.addr); }
+function packLabel(p, packs = S?.packs) {
+  p = packOf(p, packs);
+  const bus = packBus(p), name = String(p.name ?? '').trim();
+  if (bus === 255) return 'HOST';
+  // The main pack (FF) is always HOST, even with its own name in the config. Any other configured name is shown as
+  // written; only a bare address is translated.
+  const addr = String(p.addr ?? '').trim(), given = name && (addr ? name.toUpperCase() !== addr.toUpperCase() : busName(name) == null);
+  return bus == null || given ? name || 'Pack' : 'EB ' + bus;
+}
+// HOST, then expansions by address, then unknown names in the order they came. Returns a copy.
+function packSort(list, packs = S?.packs) {
+  const rank = p => { const b = packBus(p, packs); return b === 255 ? -1 : b ?? 999; };
+  return [...list].sort((a, b) => rank(a) - rank(b));
+}
+// name -> label for a list that may mix old and new names of one pack: the repeat also shows its stored name.
+function packLabels(names, packs = S?.packs) {
+  const all = names.map(n => packLabel(n, packs));
+  return new Map(names.map((n, i) => [n, all[i] !== n && all.filter(x => x === all[i]).length > 1 ? `${all[i]} (${n})` : all[i]]));
+}
+const packFixed = label => label.replace(/^(HOST|EB \d+)(?= \(|$)/, m => m.replace(' ', '\u00a0'));   // "EB 0" stays on one line
+function packPeaks(o) {
+  const names = packSort(Object.keys(o || {})), labels = packLabels(names);
+  return names.map(n => `${esc(packFixed(labels.get(n)))} ${o[n]}\u00a0mV`).join(', ');
+}
+// The unit's own Bluetooth reading for the same pack, by pack number (0-based), never by position. No match = no reading.
+function packBle(p, bat = S?.battery) {
+  const bus = packBus(p), h = bat?.ble_host || {};
+  if (bus == null) return {};
+  if (bus === 255) return { v: h.host_packet_voltage, soc: h.host_packet_electric_percentage };
+  const hit = (bat?.ble_packs || []).filter(x => x?.charging_pack_num === bus);
+  return hit.length === 1 ? { v: hit[0].charging_pack_voltage, soc: hit[0].charging_pack_battery } : {};
+}
 const kv = rows => rows.map(([k, v]) => `<span>${esc(k)}</span><span>${v}</span>`).join('');
 
 // vcgencmd get_throttled reports active conditions in bits 0-3 and
@@ -139,8 +183,8 @@ document.addEventListener('change', ev => {
 const cellV = mv => mv == null ? '–' : fmt(mv / 1000, 3) + '\u00a0V';
 const lowCell = mv => noRs() && mv == null ? '' : ` · lowest cell ${cellV(mv)}`;   // no cell readings without RS485
 function evDetail(e) {
-  if (e.type === 'grid_back') return `after ${dur(e.seconds)} · lowest ${fmt(e.min_v, 2)}\u00a0V${lowCell(e.min_cell)}${e.spread_peak && !(noRs() && !Object.keys(e.spread_peak).length) ? ' · peak spread ' + Object.entries(e.spread_peak).map(([k, v]) => esc(k) + ' ' + v + '\u00a0mV').join(', ') : ''}`;
-  if (e.type === 'spread_recovered') return `${e.recovered ? 'back to normal' : 'not back to normal'} ${dur(e.seconds)} after grid returned · peak ${Object.entries(e.peak || {}).map(([k, v]) => esc(k) + ' ' + v + '\u00a0mV').join(', ')}`;
+  if (e.type === 'grid_back') return `after ${dur(e.seconds)} · lowest ${fmt(e.min_v, 2)}\u00a0V${lowCell(e.min_cell)}${e.spread_peak && !(noRs() && !Object.keys(e.spread_peak).length) ? ' · peak spread ' + packPeaks(e.spread_peak) : ''}`;
+  if (e.type === 'spread_recovered') return `${e.recovered ? 'back to normal' : 'not back to normal'} ${dur(e.seconds)} after grid returned · peak ${packPeaks(e.peak)}`;
   if (e.type === 'grid_lost') return `battery ${fmt(e.batt_v, 2)}\u00a0V`;
   if (e.type === 'shutdown_stage' || e.type === 'ac_cut') return esc(e.why || '');
   if (e.type === 'ac_restore') return `after ${e.after === 'cut' ? 'our cut' : e.after === 'practice' ? 'a simulated cut' : 'the outage'} · grid steady ${e.grid_stable_min}\u00a0min`;
@@ -368,7 +412,7 @@ function cellBars(p, lo, hi, lowCell, big) {
   const h = big ? 150 : 28;
   return `<div class="cbars ${big ? 'big' : ''}" style="height:${h}px">` + p.cells.map((v, i) => {
     const low = i + 1 === lowCell, pct = Math.max(4, Math.min(100, (v - lo) / (hi - lo) * 100));
-    return `<div class="cb ${low ? 'low' : ''}" title="${esc(p.name)} cell ${i + 1}: ${cellV(v)}${low ? ' (lowest)' : ''}">${big ? `<span class="cv">${fmt(v / 1000, 3)}</span>` : ''}<i style="height:${pct}%"></i>${big ? `<span class="cn">${low ? '▲' : i + 1}</span>` : ''}</div>`;
+    return `<div class="cb ${low ? 'low' : ''}" title="${esc(packLabel(p))} cell ${i + 1}: ${cellV(v)}${low ? ' (lowest)' : ''}">${big ? `<span class="cv">${fmt(v / 1000, 3)}</span>` : ''}<i style="height:${pct}%"></i>${big ? `<span class="cn">${low ? '▲' : i + 1}</span>` : ''}</div>`;
   }).join('') + '</div>';
 }
 // pack charge gauge: average cell on the full LFP scale, tick = lowest cell, chip = balance
@@ -384,12 +428,12 @@ function gauge(p) {
   return `<div class="gaugerow"><div class="gauge" title="${tip}"><i style="width:${e == null ? 0 : Math.max(0, Math.min(100, e))}%"></i></div><span class="gv">${e == null ? '–' : fmt(e, 0) + '\u00a0%'}</span>${chip}</div>`;
 }
 // phones (760px and under, app.css): one card per pack with the pack table's readings; the table is hidden there
-function packMobile(packs, chg, bleFor) {
+function packMobile(packs, chg) {
   const list = $('pkm'), note = $('pkmNote');
   if (!list || !note) return;
   const NB = '\u00a0', num = Number.isFinite;
   if (!packs.length) { list.innerHTML = '<div class="muted">Waiting for RS485 data</div>'; note.textContent = ''; return; }
-  list.innerHTML = packs.map((p, i) => {
+  list.innerHTML = packs.map(p => {
     const cells = p.cells.filter(num);
     const mn = cells.length ? Math.min(...cells) : null, mx = cells.length ? Math.max(...cells) : null;
     const whole = cells.length === 16 && p.cells.length === 16 && mn > 0, sp = whole ? mx - mn : null;   // a balance chip only from a full set of cells
@@ -402,7 +446,7 @@ function packMobile(packs, chg, bleFor) {
     const w = e == null ? 0 : Math.max(0, Math.min(100, e));
     const soc = v => num(v) ? fmt(v) : '–';
     return `<article class="pkm">
-  <div class="pkm-top"><b class="pkm-name">${esc(p.name)}</b>${bal}</div>
+  <div class="pkm-top"><b class="pkm-name">${esc(packLabel(p))}</b>${bal}</div>
   <div class="pkm-chg">
     <span class="pkm-pct">${e == null ? '–' : fmt(e, 0) + `<small>${NB}%</small>`}</span>
     <div class="pkm-bar"><i style="width:${w}%"></i></div>
@@ -413,7 +457,7 @@ function packMobile(packs, chg, bleFor) {
     <div><dt>Current</dt><dd>${cur}</dd></div>
     <div><dt>Hottest</dt><dd>${p.hottest}</dd></div>
     <div class="w"><dt>Cell min / max</dt><dd>${mn == null ? '–' : `${fmt(mn / 1000, 3)} / ${fmt(mx / 1000, 3)}${NB}V`}</dd></div>
-    <div><dt>RS485 / BLE</dt><dd>${soc(p.soc)} / ${soc(bleFor(p, i).soc)}${NB}%</dd></div>
+    <div><dt>RS485 / BLE</dt><dd>${soc(p.soc)} / ${soc(packBle(p).soc)}${NB}%</dd></div>
   </dl>
 </article>`;
   }).join('');
@@ -436,8 +480,9 @@ function bleTiles(t, margin) {
 }
 function blePacks(old, oldSub) {
   const bat = S.battery, h = bat.ble_host || {}, num = Number.isFinite, NB = '\u00a0';
-  const rows = [{ name: 'Host', v: h.host_packet_voltage, a: h.host_packet_current, t: h.host_packet_temp, soc: h.host_packet_electric_percentage },
-    ...(bat.ble_packs || []).map(p => ({ name: `EB ${p.charging_pack_num ?? '?'}`, v: p.charging_pack_voltage, a: p.charging_pack_current, t: p.charging_pack_temp, soc: p.charging_pack_battery }))]
+  const num0 = p => num(p.charging_pack_num) ? p.charging_pack_num : 999;
+  const rows = [{ name: 'HOST', v: h.host_packet_voltage, a: h.host_packet_current, t: h.host_packet_temp, soc: h.host_packet_electric_percentage },
+    ...[...(bat.ble_packs || [])].sort((a, b) => num0(a) - num0(b)).map(p => ({ name: `EB ${p.charging_pack_num ?? '?'}`, v: p.charging_pack_voltage, a: p.charging_pack_current, t: p.charging_pack_temp, soc: p.charging_pack_battery }))]
     .filter(r => [r.v, r.a, r.t, r.soc].some(num));
   // Bluetooth current is already + while charging, the opposite of the RS485 frames
   const cur = a => !num(a) ? '–' : (a > 0 ? '+' : a < 0 ? '−' : '') + fmt(Math.abs(a), 1) + NB + 'A';
@@ -649,7 +694,7 @@ function render() {
   const site = S.site || {}, bat = S.battery, pw = S.power, L = { ...S.links, rs485: S.links.rs485 || {} }, g = S.grid, bleOnly = noRs();
   const thr = S.thresholds || {}, PL = S.plan;
   if (thr.cell_floor_v) CELL_FLOOR = Math.round(thr.cell_floor_v * 1000);
-  const packs = (bleOnly ? [] : S.packs || []).filter(p => Array.isArray(p.cells) && p.cells.length)
+  const packs = packSort(bleOnly ? [] : S.packs || []).filter(p => Array.isArray(p.cells) && p.cells.length)
     .map(p => {
       const sensors = Array.isArray(p.temps_c) ? p.temps_c : [];
       const valid = sensors.filter(Number.isFinite);
@@ -726,10 +771,10 @@ function render() {
   const frac = est != null ? est / 100 : 0;
   const practice = practiceStop();
   const margin = PL && PL.to_first_wh != null ? `${fmt(Math.max(0, PL.to_first_wh))}\u00a0Wh above ${esc(PL.groups[0]?.label || 'shutdown').toLowerCase()} ${practice ? 'practice point' : 'shutdown'}` : practice ? 'Practice sizing not set' : 'Shutdown threshold not set yet';
-  const host = packs[0];
+  const host = packs.find(p => packBus(p) === 255);
   let tiles = [
     ['Battery voltage', bat.v ? fmt(bat.v, 2) + '\u00a0V' : '–', `<div class="meter" title="Estimated charge, counted from RS485 current since the last full charge"><i style="width:${Math.max(0, Math.min(1, frac)) * 100}%"></i></div>${est != null ? 'Estimated charge ' + fmt(est, 0) + '\u00a0%' : 'Charge estimate waiting for a full charge'} · ${margin}`],
-    ['Lowest cell', bat.cell_min ? fmt(bat.cell_min / 1000, 3) + '\u00a0V' : '–', bat.low ? `${esc(bat.low.pack)} #${bat.low.cell} · spread ${bat.cell_max - bat.cell_min}\u00a0mV` : 'Waiting for RS485'],
+    ['Lowest cell', bat.cell_min ? fmt(bat.cell_min / 1000, 3) + '\u00a0V' : '–', bat.low ? `${esc(packLabel(bat.low.pack))} #${bat.low.cell} · spread ${bat.cell_max - bat.cell_min}\u00a0mV` : 'Waiting for RS485'],
     ['Load', fmt(pw.load_w) + '\u00a0W', `AC out ${fmt(pw.ac_v)}\u00a0V · ${fmt(pw.ac_hz)}\u00a0Hz`],
     ['Grid in', fmt(pw.in_w) + '\u00a0W', g.present ? (pw.in_w ? 'Charging and/or passthrough' : 'Grid present, not drawing') : g.present === false ? 'No grid' : 'Grid unknown'],
     skipTile() || (PL && PL.to_first_h != null
@@ -753,15 +798,13 @@ function render() {
   const chg = bat.charge || {};
   $('scaleNote').textContent = `Estimated charge = current counted since each pack's last full charge. Reported SoC is Pecron's own figure, for reference only.`;
   $('packCards').innerHTML = packs.length ? packs.map(p => { const pmn = Math.min(...p.cells), pmx = Math.max(...p.cells), lc = lowOf(p);
-    return `<div class="card"><h3><span>${esc(p.name)} <span class="unit">· ${fmt(p.pack_mv / 1000, 3)}\u00a0V</span></span> <small>${p.est_pct != null ? 'est. ' + fmt(p.est_pct, 0) + '\u00a0% · ' : ''}reported ${p.soc}\u00a0%</small></h3>${cellBars(p, clo, chi, lc, true)}
+    return `<div class="card"><h3><span>${esc(packLabel(p))} <span class="unit">· ${fmt(p.pack_mv / 1000, 3)}\u00a0V</span></span> <small>${p.est_pct != null ? 'est. ' + fmt(p.est_pct, 0) + '\u00a0% · ' : ''}reported ${p.soc}\u00a0%</small></h3>${cellBars(p, clo, chi, lc, true)}
       <div class="kv" style="margin-top:8px">${kv([['Lowest / highest', `${cellV(pmn)} (cell ${lc}) / ${cellV(pmx)}`], ['Spread', `${pmx - pmn}\u00a0mV`], ['Current', `${p.cur_a > 0 ? 'discharging' : p.cur_a < 0 ? 'charging' : 'idle'} ${fmt(Math.abs(p.cur_a), 2)}\u00a0A`], ['Temps', `${p.temps_c.join(' / ')}\u00a0°C`]])}</div></div>`; }).join('') : `<div class="card">${wait}</div>`;
-  $('cellSummary').textContent = !all.length ? '' : !bat.low ? 'Last readings · waiting for fresh RS485 data' : `lowest ${bat.low.pack} #${bat.low.cell} ${cellV(bat.cell_min)} · spread ${bat.cell_max - bat.cell_min}\u00a0mV · ${all.length} cells`;
+  $('cellSummary').textContent = !all.length ? '' : !bat.low ? 'Last readings · waiting for fresh RS485 data' : `lowest ${packLabel(bat.low.pack)} #${bat.low.cell} ${cellV(bat.cell_min)} · spread ${bat.cell_max - bat.cell_min}\u00a0mV · ${all.length} cells`;
   $('cellAge').textContent = `RS485 ${ago(L.rs485.age_s)} · bar scale ${fmt(clo / 1000, 2)}–${fmt(chi / 1000, 2)}\u00a0V per cell (floor ${fmt(CELL_FLOOR / 1000, 2)}\u00a0V, from the rundown test)`;
-  const bp = bat.ble_packs || [], bh = bat.ble_host || {};
-  const bleFor = (p, i) => i === 0 ? { v: bh.host_packet_voltage, soc: bh.host_packet_electric_percentage } : bp[i - 1] ? { v: bp[i - 1].charging_pack_voltage, soc: bp[i - 1].charging_pack_battery } : {};
   $('packTable').innerHTML = `<tr><th>Pack</th><th class="r">Voltage</th><th class="r">Current</th><th class="r">Hottest</th><th class="r">Min / max cell</th><th class="r">Reported SoC RS485 / BLE</th><th style="width:40%">Estimated charge · balance</th></tr>` +
-    packs.map((p, i) => { const b = bleFor(p, i); return `<tr><td><b>${esc(p.name)}</b></td><td class="r">${fmt(p.pack_mv / 1000, 3)}\u00a0V</td><td class="r" title="raw ${p.cur_raw} · + = discharge">${p.cur_a > 0 ? '−' : '+'}${fmt(Math.abs(p.cur_a), 2)}\u00a0A</td><td class="r" title="sensors ${p.temps_c.join(' / ')}\u00a0°C">${p.hottest}</td><td class="r">${cellV(Math.min(...p.cells))} / ${cellV(Math.max(...p.cells))}</td><td class="r">${p.soc} / ${fmt(b.soc)}\u00a0%</td><td>${gauge(p)}</td></tr>`; }).join('') || `<tr><td colspan="7" class="muted">Waiting for RS485 data</td></tr>`;
-  if (bleOnly) blePacks(old, oldSub); else packMobile(packs, chg, bleFor);
+    packs.map(p => { const b = packBle(p); return `<tr><td><b>${esc(packFixed(packLabel(p)))}</b></td><td class="r">${fmt(p.pack_mv / 1000, 3)}\u00a0V</td><td class="r" title="raw ${p.cur_raw} · + = discharge">${p.cur_a > 0 ? '−' : '+'}${fmt(Math.abs(p.cur_a), 2)}\u00a0A</td><td class="r" title="sensors ${p.temps_c.join(' / ')}\u00a0°C">${p.hottest}</td><td class="r">${cellV(Math.min(...p.cells))} / ${cellV(Math.max(...p.cells))}</td><td class="r">${p.soc} / ${fmt(b.soc)}\u00a0%</td><td>${gauge(p)}</td></tr>`; }).join('') || `<tr><td colspan="7" class="muted">Waiting for RS485 data</td></tr>`;
+  if (bleOnly) blePacks(old, oldSub); else packMobile(packs, chg);
 
   // output cards: AC (its controls come from control.js) and DC (read-only everywhere)
   const sw = S.switches;
@@ -808,7 +851,7 @@ function render() {
 
   // temps
   $('tempTable').innerHTML = `<tr><th>Pack</th><th class="r">Sensor 1</th><th class="r">Sensor 2</th><th class="r">Sensor 3</th></tr>` +
-    packs.map(p => `<tr><td><b>${esc(p.name)}</b></td>${p.temps_c.map(t => `<td class="r">${t}\u00a0°C</td>`).join('')}</tr>`).join('') +
+    packs.map(p => `<tr><td><b>${esc(packLabel(p))}</b></td>${p.temps_c.map(t => `<td class="r">${t}\u00a0°C</td>`).join('')}</tr>`).join('') +
     `<tr><td class="muted">Inverter</td><td class="r" colspan="3">${fmt(S.temps.inverter)}\u00a0°C (Bluetooth)</td></tr><tr><td class="muted">Battery</td><td class="r" colspan="3">${fmt(S.temps.battery)}\u00a0°C (Bluetooth)</td></tr>`;
 
   // power tab
@@ -868,16 +911,16 @@ function cellReserve() {
   return Number.isFinite(v) && v > 0 ? v : null;
 }
 function cellStatusKey() {
-  return JSON.stringify([cellReserve(), ...(S?.packs || []).filter(p => p.cells?.length).map(p => p.name)]);
+  return JSON.stringify([cellReserve(), ...(S?.packs || []).filter(p => p.cells?.length).map(p => [p.addr, p.name])]);
 }
 function renderCells() {
   cellView.status = cellStatusKey();
   const el = $('chCells'), pack = $('cellPack'), pick = $('cellPick');
   const names = new Set((S?.packs || []).filter(p => p.cells?.length).map(p => p.name));
   for (const row of HIST) for (const key of Object.keys(row.cells || {})) names.add(key);
-  const packNames = [...names];
-  if (pack.options.length !== packNames.length || packNames.some((name, i) => pack.options[i].value !== name))
-    pack.replaceChildren(...packNames.map(name => new Option(name, name)));
+  const packNames = packSort([...names]), labels = packLabels(packNames);
+  if (pack.options.length !== packNames.length || packNames.some((name, i) => pack.options[i].value !== name || pack.options[i].text !== labels.get(name)))
+    pack.replaceChildren(...packNames.map(name => new Option(labels.get(name), name)));
   // Keep the selection through a range change, even for a pack present only in history.
   if (names.has(cellView.pack)) pack.value = cellView.pack;
   else if (HIST.length) cellView.pack = pack.value;
@@ -1195,7 +1238,7 @@ function renderEst() {
 // resting spread: one point per pack per day; dots = peak spread during each outage (from grid_back events)
 function renderSpread() {
   const el = $('chSpread'); if (!SPREAD) return;
-  const names = SPREAD.packs, peaks = {};
+  const names = packSort(SPREAD.packs), labels = packLabels(names), peaks = {};
   EVENTS.filter(e => e.type === 'grid_back' && e.spread_peak && !e.manual).forEach(e => {
     const d = e.ts.slice(0, 10); peaks[d] = peaks[d] || {};
     Object.entries(e.spread_peak).forEach(([n, v]) => peaks[d][n] = Math.max(peaks[d][n] ?? 0, v));
@@ -1210,19 +1253,19 @@ function renderSpread() {
   }
   const rest = Object.fromEntries(SPREAD.days.map(d => [d.day, d]));
   const ser = names.flatMap((n, k) => [
-    { name: n, color: packColor(k), marks: true, v: days.map(d => rest[d]?.rest[n] ?? null) },
-    { name: n + ' full', color: packColor(k), dots: true, ring: true, v: days.map(d => rest[d]?.top?.[n] ?? null) },
-    { name: n + ' peak', color: packColor(k), dots: true, v: days.map(d => peaks[d]?.[n] ?? null) }]);
+    { name: labels.get(n), color: packColor(k), marks: true, v: days.map(d => rest[d]?.rest[n] ?? null) },
+    { name: labels.get(n) + ' full', color: packColor(k), dots: true, ring: true, v: days.map(d => rest[d]?.top?.[n] ?? null) },
+    { name: labels.get(n) + ' peak', color: packColor(k), dots: true, v: days.map(d => peaks[d]?.[n] ?? null) }]);
   const xl = days.length > 1 ? [[0, days[0].slice(5)], [days.length - 1, days[days.length - 1].slice(5)]] : [[0, days[0].slice(5)]];
   const warn = S?.thresholds?.spread_warn_mv;
   const full = fullScale('spreadScale');
   lineChart(el, ser, { xlabels: xl, xfmt: i => days[i], unit: 'mV', lo: 0, minStep: 1, hiMin: full ? 50 : 10, dec: 1, ref: warn, zoom:!full,
-    tipFn: i => names.map(n => { const r = rest[days[i]]; return `${esc(n)}: rest ${fmt(r?.rest[n], 1)}\u00a0mV${r?.top?.[n] != null ? ' · full charge ' + fmt(r.top[n], 1) + '\u00a0mV' : ''}${peaks[days[i]]?.[n] != null ? ' · outage peak ' + peaks[days[i]][n] + '\u00a0mV' : ''}`; }).join('<br>') });
+    tipFn: i => names.map(n => { const r = rest[days[i]]; return `${esc(labels.get(n))}: rest ${fmt(r?.rest[n], 1)}\u00a0mV${r?.top?.[n] != null ? ' · full charge ' + fmt(r.top[n], 1) + '\u00a0mV' : ''}${peaks[days[i]]?.[n] != null ? ' · outage peak ' + peaks[days[i]][n] + '\u00a0mV' : ''}`; }).join('<br>') });
   const key = (fill, ring) => `<svg width="12" height="12" style="vertical-align:-1px"><circle cx="6" cy="6" r="4.2" fill="${ring ? 'none' : fill}" stroke="${fill}" stroke-width="${ring ? 2 : 0}"/></svg>`;
-  $('spreadLegend').innerHTML = names.map((n, k) => `<span><span class="sw" style="background:${packColor(k)}"></span>${esc(n)}</span>`).join('') + `<span>line = resting spread, flat zone (daily median) · ${key('var(--ink-2)', true)} full charge · ${key('var(--ink-2)')} peak during an outage</span>`;
+  $('spreadLegend').innerHTML = names.map((n, k) => `<span><span class="sw" style="background:${packColor(k)}"></span>${esc(packFixed(labels.get(n)))}</span>`).join('') + `<span>line = resting spread, flat zone (daily median) · ${key('var(--ink-2)', true)} full charge · ${key('var(--ink-2)')} peak during an outage</span>`;
   if (Number.isFinite(warn) && el.querySelector('svg')) $('spreadLegend').insertAdjacentHTML('beforeend', `<span>Warning level ${fmt(warn, 1)}\u00a0mV${el.querySelector('[stroke-dasharray]') ? '' : ' above scale'}</span>`);
   const today = SPREAD.days[SPREAD.days.length - 1];
-  $('spreadNote').textContent = `Resting = grid present and pack current under ${SPREAD.rest_max_a}\u00a0A. Flat zone = average cell at or below ${fmt(SPREAD.flat_max_v, 2)}\u00a0V; full charge = ${fmt(SPREAD.top_min_v, 2)}\u00a0V and up, where spread naturally reads higher (watch it for growth from charge to charge). ${today ? 'Today: ' + names.map(n => `${n} ${fmt(today.rest[n], 1)}\u00a0mV (${fmt(today.minutes[n])}\u00a0min)`).join(' · ') + '. ' : ''}1\u00a0mV is the smallest step the packs report, so 1–3\u00a0mV is normal in the flat zone.`;
+  $('spreadNote').textContent = `Resting = grid present and pack current under ${SPREAD.rest_max_a}\u00a0A. Flat zone = average cell at or below ${fmt(SPREAD.flat_max_v, 2)}\u00a0V; full charge = ${fmt(SPREAD.top_min_v, 2)}\u00a0V and up, where spread naturally reads higher (watch it for growth from charge to charge). ${today ? 'Today: ' + names.map(n => `${packFixed(labels.get(n))} ${fmt(today.rest[n], 1)}\u00a0mV (${fmt(today.minutes[n])}\u00a0min)`).join(' · ') + '. ' : ''}1\u00a0mV is the smallest step the packs report, so 1–3\u00a0mV is normal in the flat zone.`;
 }
 async function get(p) { const r = await fetch(API + p, { cache: 'no-store' }); if (!r.ok) throw new Error(r.status); return r.headers.get('content-type')?.includes('json') ? r.json() : r; }
 let statusFailed = false;

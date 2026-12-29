@@ -1463,7 +1463,7 @@ function showReview(d, text, clockNow) {
       fact(g.label, g.enabled ? units.map(u => `${u.code}-${g.name}`).join(', ') : 'Off', g.enabled ? p ? `Practice shutdown point ${Number(p.wh).toLocaleString()}\u00a0Wh, ${Number(p.shutdown_min)}\u00a0min to shut down` : 'No shutdown point set' : '');
     }
     if (d.practice) fact('Reserve', `${Number(d.practice.reserve_wh).toLocaleString()}\u00a0Wh`);
-    const old = units.flatMap(u => u.aliases); if (old.length) fact('Earlier codes', old.join(', '), 'NUT clients that use these keep working.');
+    const old = units.flatMap(u => u.aliases); if (old.length) fact('Earlier codes', old.join(', '), 'These stay reserved for their unit. NUT IDs already removed when the backup was made stay removed. The other previous IDs keep working.');
   } else fact('NUT server', 'Off');
   if (prefs) {
     fact('Accounts', `${prefs.users.toLocaleString()} ${prefs.users === 1 ? 'account' : 'accounts'}, with roles`, "The account you're using now keeps its new password and two-factor sign-in. Any other user needs a new password from you in Admin. Operators, admins and any viewer who had two-factor sign-in must also set it up again.");

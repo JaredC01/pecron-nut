@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import secrets
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -517,6 +518,7 @@ class Identities:
         self.installed, self.site = installed, site
         self.path = installed.with_name("identity.json")
         self.reviews = {}
+        self.tests = {}
 
     def _read(self):
         cfg = json.loads(self.installed.read_text(encoding="utf-8"))
@@ -527,7 +529,7 @@ class Identities:
             _, obj = self._read()
             self.site.update(obj["location"])
 
-    def view(self, session, body=None):
+    def view(self, session, body=None, *, connections=False):
         with _lock:
             cfg, current = self._read()
             revision = unit_identity.revision(current)
@@ -561,8 +563,77 @@ class Identities:
                 rows.append(dict(id=row["id"], name=row["name"], short_code=row["short_code"],
                                  model=unit["model"], capacity_wh=unit["ble"]["capacity_wh"],
                                  nut_ids=[f"{row['short_code']}-{g['name']}" for g in groups],
-                                 legacy_nut_ids=[f"{alias}-{g['name']}" for alias in row["aliases"] for g in groups]))
+                                 legacy_nut_ids=unit_identity.legacy_ids(cfg, unit, row)))
+                if connections:
+                    rows[-1]["rs485"] = {"port": unit["rs485"]["port"],
+                                         "generation": unit["rs485"].get("generation")}
             return dict(revision=revision, location=obj["location"], units=rows)
+
+    def manage(self, session, body, *, retire=False):
+        """Only the local admin may use this bridge. Keep setup and recovery serialized."""
+        require(isinstance(body, dict), "Invalid unit request.")
+        require(_lock.acquire(blocking=False), "A configuration check is running. Try again shortly.")
+        try:
+            cfg, current = self._read()
+            action = body.get("action")
+            if not retire and body == {"action": "list"}:
+                return {"adapters": _adapters()}
+            uid = body.get("id")
+            unit = next((u for u in cfg["units"] if u["id"] == uid), None)
+            require(unit, "Select a configured unit.")
+            if retire:
+                require(set(body) == {"id", "nut_id", "revision", "acknowledge"}
+                        and body["acknowledge"] is True and body["revision"] == unit_identity.revision(current),
+                        "Refresh the NUT IDs and confirm the removal again.")
+                row = next(r for r in current["units"] if r["id"] == uid)
+                require(body["nut_id"] in unit_identity.legacy_ids(cfg, unit, row),
+                        "Only a previous NUT ID for this unit can be removed.")
+                result = self._command(dict(body, action="retire"))
+                self.reviews.clear()
+                return result
+            port, previous = body.get("port"), body.get("previous")
+            require(action in ("test", "apply") and isinstance(port, str)
+                    and previous == unit["rs485"]["port"]
+                    and not set(body) - {"id", "action", "port", "previous", "acknowledge"},
+                    "Check the adapter assignment and refresh before trying again.")
+            require(action == "apply" or port, "Choose an adapter to test.")
+            key = (session, uid)
+            now = time.monotonic()
+            self.tests = {k: v for k, v in self.tests.items() if v[1] > now}
+            tested = self.tests.pop(key, None)
+            if port:
+                require(all(u is unit or u["rs485"]["port"] != port for u in cfg["units"]),
+                        "Choose a different adapter for each unit.")
+                adapter = next((a for a in _adapters() if a["port"] == port), None)
+                require(adapter, "The adapter is missing or has changed. Run Autofind again.")
+                ticket = (previous, port, adapter["socket"])
+            if action == "apply":
+                require(body.get("acknowledge") is True and port != previous, "Confirm a new connection.")
+                require(not port or (tested and tested[0] == ticket and tested[1] > time.monotonic()),
+                        "Test the selected adapter again before applying.")
+            result = self._command(body)
+            if action == "test":
+                self.tests[key] = (ticket, time.monotonic() + 300)
+            else:
+                self.tests.clear()
+            return result
+        finally:
+            _lock.release()
+
+    def _command(self, request):
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+            client.settimeout(25 if request.get("action") == "apply" else 15)
+            client.connect(str(self.installed.with_name("admin.sock")))
+            client.sendall(json.dumps(request).encode() + b"\n")
+            with client.makefile("rb") as stream:
+                response = json.loads(stream.readline(1024))
+        if not isinstance(response, dict):
+            raise ValueError
+        if response.get("error"):
+            raise Invalid(response["error"])
+        if response.get("ok") is not True:
+            raise ValueError
+        return response
 
 
 def sizing(values, wh):

@@ -21,10 +21,10 @@ Bluetooth alone provides power readings and reported charge. An optional RS485 a
 
 ## Install
 
-On a fresh Pi, paste this line into an interactive Bash terminal to install **Pecron NUT v0.1.0**. It needs internet access, `curl` and `tar`.
+On a fresh Pi, paste this line into an interactive Bash terminal to install **Pecron NUT v0.2.0**. It needs internet access, `curl` and `tar`.
 
 ```bash
-curl -fsSL https://github.com/JaredC01/pecron-nut/releases/download/v0.1.0/get.sh | bash
+curl -fsSL https://github.com/JaredC01/pecron-nut/releases/download/v0.2.0/get.sh | bash
 ```
 
 The [download script](get.sh) fetches the tagged release, checks the extracted files against `SHA256SUMS` and runs only the installer with `sudo`. If the download fails or you prefer to inspect the files first, use the ZIP method below.
@@ -33,7 +33,7 @@ The installer downloads dependencies, enables Bluetooth, SPI and I²C, and refus
 
 ### Install from a ZIP instead
 
-In **Releases → v0.1.0**, download **Source code (zip)** and `SHA256SUMS`. Extract the ZIP on the Pi and place `SHA256SUMS` in the folder containing `install.sh`. From that folder, run the following to check the release files before installation.
+In **Releases → v0.2.0**, download **Source code (zip)** and `SHA256SUMS`. Extract the ZIP on the Pi and place `SHA256SUMS` in the folder containing `install.sh`. From that folder, run the following to check the release files before installation.
 
 ```bash
 sha256sum -c SHA256SUMS && sudo bash install.sh

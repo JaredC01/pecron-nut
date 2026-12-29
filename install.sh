@@ -126,7 +126,7 @@ install -d -m 0700 -o "$user" -g "$user" "$data"
 install -d -m 0755 "$app"/{node/static,node/epaper/fonts,dashboard/app/static}
 install -m 0644 epaper/{dash,epaperd,panel,standalone}.py "$app/node/epaper"
 install -m 0644 epaper/fonts/{DejaVuSans.ttf,DejaVuSans-Bold.ttf,DejaVuSansMono.ttf,DejaVuSansMono-Bold.ttf} "$app/node/epaper/fonts"
-install -m 0644 node/{acjob,ble_switches,ble_verify,charge,epaper_view,history_windows,main,nutd,powerstate,practice,readers,shutdown,spreadstats,stamp,state,store,unit_identity,units,web}.py "$app/node"
+install -m 0644 node/{acjob,ble_switches,ble_verify,charge,epaper_view,history_windows,main,nutd,powerstate,practice,readers,shutdown,spreadstats,stamp,standalone_admin,state,store,unit_identity,units,web}.py "$app/node"
 install -m 0644 node/static/{app.css,app.js,battery-data.js,battery.js,control.js,favicon.png,icon.png,index.html,units.js} "$app/node/static"
 install -m 0644 dashboard/app/{alerts,channels,control,db,fleet,history_backup,recovery,mailer,manage,nodehttp,poller,provision,pushover,server,simpleconf,totp,tsinfo}.py dashboard/app/setup.html "$app/dashboard/app"
 install -m 0644 dashboard/app/static/{account.html,admin.html,alerts.js,fleet.js,favicon.png,icon.png,login.html,notifications.js,qrcode.js,sessions.js,shell.js} "$app/dashboard/app/static"

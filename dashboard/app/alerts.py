@@ -53,25 +53,54 @@ def hm(t):
     return datetime.fromtimestamp(t).strftime("%H:%M")
 
 
+def pack_order(p):
+    address = str(p.get("addr") or p.get("name")).upper()
+    if address in ("FF", "HOST"):
+        return -1
+    if len(address) == 2 and all(c in "0123456789ABCDEF" for c in address):
+        return int(address, 16)
+    if address.startswith("EB ") and len(address) <= 6 and address[3:].isdecimal() and int(address[3:]) < 255:
+        return int(address[3:])
+    return 256
+
+
+def pack_label(name, addr=None):
+    """FF always displays as HOST. Keep explicit expansion labels."""
+    name = name or addr or "Pack"
+    address = str(addr or name).upper()
+    if address in ("FF", "HOST"):
+        return "HOST"
+    if str(name).upper() == address and len(address) == 2 and all(c in "0123456789ABCDEF" for c in address):
+        return f"EB {int(address, 16)}"
+    return name
+
+
+def cell_location(st):
+    low = (st.get("battery") or {}).get("low") or {}
+    name = low.get("pack")
+    if name:
+        addr = next((p.get("addr") for p in st.get("packs") or [] if p.get("name") == name), None)
+        return f"{pack_label(name, addr)} #{low.get('cell')}"
+
+
 def snapshot(st):
     """The numbers alerts quote, from a node status."""
     b, pw = st.get("battery") or {}, st.get("power") or {}
-    low = b.get("low") or {}
     return {"est": (b.get("charge") or {}).get("total_pct"), "soc": b.get("soc_ble"),
             "capabilities": st.get("capabilities"),
             "load_w": pw.get("load_w"), "remain_min": pw.get("remain_min"),
-            "cell_mv": b.get("cell_min"), "cell_at": f"{low.get('pack')} #{low.get('cell')}" if low.get("pack") else None}
+            "cell_mv": b.get("cell_min"), "cell_at": cell_location(st)}
 
 
 def float_snapshot(st):
     """The numbers float-recharge alerts quote: overall SoC (the average of all packs), each pack's, lowest cell."""
     b, pw = st.get("battery") or {}, st.get("power") or {}
-    low = b.get("low") or {}
-    packs = [(p.get("name"), p.get("soc")) for p in st.get("packs") or [] if p.get("soc") is not None]
+    packs = [(pack_label(p.get("name"), p.get("addr")), p["soc"])
+             for p in sorted(st.get("packs") or [], key=pack_order) if p.get("soc") is not None]
     lc = st.get("last_charge") or {}
     return {"soc": b.get("soc_ble"), "packs": packs, "cell_mv": b.get("cell_min"),
             "capabilities": st.get("capabilities"),
-            "cell_at": f"{low.get('pack')} #{low.get('cell')}" if low.get("pack") else None,
+            "cell_at": cell_location(st),
             "in_w": pw.get("in_w"), "out_w": pw.get("out_w"),
             "last_charge_ts": lc.get("ts"), "last_charge_soc": lc.get("soc")}
 

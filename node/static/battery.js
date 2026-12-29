@@ -18,7 +18,9 @@
     return s == null ? '–' : s < 60 ? `${Math.round(s)}${NB}s` : mins(Math.round(s / 60));
   };
   const V = mv => num(mv) ? fmt(mv / 1000, 3) + NB + 'V' : '–';
-  const cellName = l => `${D.packs[l.p]} cell ${l.c + 1}`, cell = l => esc(cellName(l));
+  // Pack labels are for the page only (packLabel in app.js): d.packs keeps the stored names, and so does the CSV.
+  const packName = p => packLabels(D.packs).get(D.packs[p]) ?? 'Pack', packOrder = d => packSort(d.packs).map(n => d.packs.indexOf(n));
+  const cellName = l => `${packName(l.p)} cell ${l.c + 1}`, cell = l => esc(cellName(l));
   const total = c => c ? c[0] + c[1] + c[2] : 0, pc = c => total(c) ? c[0] / total(c) * 100 : 0;
   const pctText = v => v >= 99.95 ? '100' + NB + '%' : q(Math.min(99.9, v), '%', 1);
   const covText = c => !total(c) ? 'no whole minutes to measure'
@@ -67,7 +69,7 @@
     const o = wanted || d.outages.at(-1), lost = st.outTs != null && !wanted;
     if (!o) return put(empty('Outages', 'No outages in the last 30 days.'));
     if (wanted) { st.out = o.id; st.outTs = null; }
-    const r = o.recharge, p = o.low?.p ?? 0, w = esc(d.packs[p] ?? 'Pack'), counted = o.currentMinutes ?? o.cov[0], part = counted < o.min, gapW = o.bcov && o.bcov[0] < o.min;
+    const r = o.recharge, p = o.low?.p ?? packOrder(d)[0] ?? 0, w = esc(packName(p)), counted = o.currentMinutes ?? o.cov[0], part = counted < o.min, gapW = o.bcov && o.bcov[0] < o.min;
     const bleOnly = noRs(), load = o.bcov || [0, 0, 0];
     const side = x => bleOnly ? (x.min && pc(x.bcov) < 95 ? '⚠ ' + pctText(pc(x.bcov)) + ' measured' : num(x.minV) ? q(x.minV, 'V', 2) + ' low' : 'no voltage reading') : pc(x.cov) < 95 && x.min ? '⚠ ' + pctText(pc(x.cov)) + ' measured' : x.low ? V(x.low.v) + ' low' : 'no cell reading';
     const full = !r ? 'none recorded' : r.end == null ? `started ${hm(r.startTs ?? r.start)}<br>no end recorded`
@@ -92,7 +94,7 @@
     // timeline() may add filler rows without an index (a clock change): those are gaps
     const {rows, options} = timeline(src, 1), at = (flags, f) => rows.map(x => { const v = x.m == null || flags[x.m] !== FRESH ? null : f(x.m); return num(v) ? v : null; });
     const volt = v => num(v) ? v / 1000 : null;
-    const vs = [line(at(d.rs, m => volt(middle(d.packAt(m, p) || []))), `${d.packs[p] ?? 'Pack'} median`, 'var(--series-1)')];
+    const vs = [line(at(d.rs, m => volt(middle(d.packAt(m, p) || []))), `${packName(p)} median`, 'var(--series-1)')];
     if (o.low) vs.push(line(at(d.rs, m => volt(d.packAt(m, p)?.[o.low.c])), cellName(o.low), 'var(--critical)'));
     const lw = [{name: 'Load', color: 'var(--series-1)', v: at(d.ble, m => d.load[m]), min: at(d.ble, m => d.loadMin[m]), max: at(d.ble, m => d.loadMax[m])}];
     const es = [line(at(d.rs, m => d.est[m]), 'Calculated', 'var(--series-1)')], lowest = least(es[0].v.filter(num));
@@ -162,7 +164,7 @@
   function sagView(d, band) {
     const list = bands(d), at = list[band] ? band : 0, [lo, hi] = list[at] || [0, 0], all = longSags(d);
     const used = all.filter(s => num(s.o.avg) && s.o.avg >= lo && s.o.avg <= hi && eligible(s));
-    const cells = d.packs.flatMap((_, p) => Array.from({length: 16}, (_, c) => {
+    const cells = packOrder(d).flatMap(p => Array.from({length: 16}, (_, c) => {
       const v = used.map(s => xAt(s, p, c)).filter(num);
       return {p, c, hits: v.filter(x => x >= 5).length, med: middle(v)};
     }));
@@ -184,7 +186,7 @@
       <p>${sagSay(v)}</p>
       <div class="lab" style="margin-bottom:6px">Typical extra drop below the pack median (mV)</div>
       <div class="sagrow sagnum"><span></span><div class="sagcells">${Array.from({length: 16}, (_, i) => `<span class="cellbtn">${i + 1}</span>`).join('')}</div></div>
-      ${D.packs.map((n, p) => `<div class="sagrow"><b title="${esc(n)}">${esc(n)}</b><div class="sagcells">${v.cells.filter(x => x.p === p).map(x => `<button type="button" class="cellbtn${x === c ? ' on' : ''}${v.rec.includes(x) ? ' rec' : ''}" style="${shade(x)}" data-cell="${p},${x.c}" aria-pressed="${x === c}" aria-label="${cell(x)}: ${x.med == null ? 'no data' : fmt(x.med, 1) + ' mV'}">${x.med == null ? '–' : fmt(Math.max(0, x.med), 0)}</button>`).join('')}</div></div>`).join('')}
+      ${packOrder(D).map(p => `<div class="sagrow"><b title="${esc(packName(p))}">${esc(packName(p))}</b><div class="sagcells">${v.cells.filter(x => x.p === p).map(x => `<button type="button" class="cellbtn${x === c ? ' on' : ''}${v.rec.includes(x) ? ' rec' : ''}" style="${shade(x)}" data-cell="${p},${x.c}" aria-pressed="${x === c}" aria-label="${cell(x)}: ${x.med == null ? 'no data' : fmt(x.med, 1) + ' mV'}">${x.med == null ? '–' : fmt(Math.max(0, x.med), 0)}</button>`).join('')}</div></div>`).join('')}
       <div class="legend" style="margin-top:8px"><span><span class="sw" style="background:color-mix(in srgb, var(--series-2) 85%, var(--surface-2))"></span>12${NB}mV or more</span><span><span class="sw" style="background:var(--surface-2);box-shadow:inset 0 -3px 0 var(--critical)"></span>Repeated</span><span>Choose a cell to see each outage</span></div></div>
       <div class="split even"><div class="card cc"><h3><span>${cell(c)}</span><small>extra drop in each outage (mV)</small></h3><div class="ctl"><label>Cell ${sel('cell', v.cells.map(x => [`${x.p},${x.c}`, cellName(x)]), `${c.p},${c.c}`)}</label></div>
         <div class="chart" id="sagC" role="img" aria-label="Extra sag in each outage"></div><div class="legend" style="margin-top:6px"><span>${dot('float')}Similar load, counted</span><span>${dot('after_outage')}Excluded</span></div></div>
@@ -317,7 +319,7 @@
       head = ['started_local', 'ended_local', 'minutes', 'seconds', 'note', 'avg_load_w', 'delivered_wh', 'charge_used_ah', 'lowest_avg_cell_v', 'lowest_avg_cell', 'event_min_cell_v', 'recharge_min', 'measured_min', 'carried_min', 'missing_min', 'power_measured_min'];
       list = d.outages.filter(o => o.end >= from);
       row = i => { const o = list[i], r = o.recharge;
-        return [t(o.startTs ?? o.start), t(o.ts ?? o.end), o.min, num(o.seconds) ? Math.round(o.seconds) : '', o.note, f(o.avg, 0), f(o.wh, 0), f(o.ah), o.low ? f(o.low.v / 1000, 4) : '', o.low ? cellName(o.low) : '', num(o.evMin) ? f(o.evMin / 1000, 3) : '',
+        return [t(o.startTs ?? o.start), t(o.ts ?? o.end), o.min, num(o.seconds) ? Math.round(o.seconds) : '', o.note, f(o.avg, 0), f(o.wh, 0), f(o.ah), o.low ? f(o.low.v / 1000, 4) : '', o.low ? `${d.packs[o.low.p]} cell ${o.low.c + 1}` : '', num(o.evMin) ? f(o.evMin / 1000, 3) : '',
           r?.end != null ? f(num(r.seconds) ? r.seconds / 60 : r.end - r.start, 0) : '', ...c3(o.cov), o.bcov ? o.bcov[0] : '']; };
     }
     count ??= list.length;

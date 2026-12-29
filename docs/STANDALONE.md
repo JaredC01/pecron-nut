@@ -48,7 +48,9 @@ Overview shows the UPS name and short code together. In **Admin → Unit Configu
 
 On a standalone Pi, a global administrator can edit the location name and code, UPS names and UPS short codes. Review the old and new IDs and confirm within ten minutes. If the settings changed during review, reload them and check again. Wait until the monitor picks up the changes before configuring clients with a new ID.
 
-Existing clients keep working with previous IDs. Move clients individually to the new IDs when convenient. NUT discovery lists the current IDs once. Each unit retains up to 32 previous codes, which stay reserved to prevent a client from following another UPS. You can switch back to one of the same unit's previous codes.
+Existing clients keep working with previous IDs. NUT discovery lists the current IDs once. Move each client to the new ID for its shutdown group, including clients that are temporarily offline.
+
+In the Pi's **Admin → Unit Configuration**, choose **Remove** beside a previous NUT ID once all clients have moved. The Pi blocks removal while a client is logged in with that ID. It cannot detect disconnected clients or software that only reads status without logging in. Removing one ID leaves the other groups alone. The old code stays reserved for that unit. Making it the current short code again reactivates its IDs. Up to 32 previous codes can serve clients at once.
 
 The original location and unit IDs still identify history, outages, data directories and API routes. Renaming keeps the same physical units, shutdown groups, thresholds and monitor credentials. Include `configured/identity.json` in backups after editing names or codes.
 
@@ -136,6 +138,22 @@ Only the local dashboard's historical tables are restored. The new monitoring se
 ## RS485 adapter discovery
 
 During first-run setup, **Autofind** refreshes the USB serial dropdown for every unit. Select the adapter wired to that unit. You can mix RS485 and Bluetooth-only units. Setup never assigns the last adapter by elimination.
+
+### Add or replace an adapter after setup
+
+1. Sign in as a global administrator on the Pi. Under **Admin → Unit Configuration**, find the unit and choose **Bluetooth + RS485**. Leave the existing Bluetooth connection in place.
+2. Run **Autofind** and select the adapter. If you have more than one, use **Identify by plugging it in** as described below.
+3. Select **Test connection**. The monitor listens for valid pack replies without transmitting. Check the cable and pack count against the intended unit. Pack readings alone cannot identify which unit you connected.
+4. Choose **Apply changes** within five minutes and confirm. The Pi checks the connection again before switching. Both controls must be disarmed and grid power must be available. Bluetooth and NUT continue running.
+5. Check **Overview** and **Cells** for fresh readings. Adding or replacing an adapter starts a new independent charge estimate. It needs a fresh full-charge reference. The readings cannot fill in earlier cell history.
+
+The dashboard shows the main unit (`FF`) as **HOST** and expansion packs (`00`, `01`, `02`) as **EB 0**, **EB 1**, **EB 2**. Pack numbers stay the same when another pack is missing. The Bluetooth percentage beside each RS485 reading comes from the matching pack number. A dash means there is no unique match or no reading. Diagnostics and CSV exports can still show the original addresses.
+
+The e-paper display has space for three cell charts. With more packs, it prioritizes the main unit and the packs containing the lowest and highest cell voltages. Open **Cells** on the dashboard to see every pack.
+
+If plugging in a second identical adapter changes the list to USB ports, first apply **Bluetooth only** on the unit using the original adapter. Leave both adapters plugged into their own USB ports, then test and assign each port to its unit.
+
+To remove the adapter or move it to another unit, select **Bluetooth only** and apply before unplugging it. Unplugging alone leaves a configured reader fault. Existing history stays with the unit. Download a fresh encrypted backup after changing connections or retiring IDs. On a replacement Pi, confirm adapter assignments during restore.
 
 To identify a cable, choose **Identify by plugging it in** on the corresponding unit. Unplug its **USB end** from the setup Pi and confirm that step. Plug in just that adapter and check again. Confirm the proposed assignment. Leave the first adapter connected and repeat for the second unit. Changing only the cable at the Pecron end does not change the USB list.
 

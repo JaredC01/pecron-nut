@@ -158,7 +158,7 @@
       if (!s || s.error) return `<a class="card ucard" href="${link(u.id)}">${head}<div class="muted">${init ? 'Waiting for the first readings' : 'No data from this unit yet'}${s?.error && !init ? ': ' + E(s.error) : ''}</div></a>`;
       const b = s.battery || {}, pw = s.power || {}, PL = s.plan || {}, L = s.links || {};
       const ble = bleOnly(s), est = ble ? b.soc_ble : b.charge?.total_pct;
-      const low = b.low ? `${E(b.low.pack)} #${b.low.cell}` : '';
+      const low = b.low ? `${E(typeof packLabel === 'function' ? packLabel(b.low.pack, s.packs || []) : b.low.pack)} #${b.low.cell}` : '';
       const partner = s.charging && s.charging.source === 'other';
       const mode = s.mode === 'on_battery' ? 'on battery' : partner ? 'charging from partner' : passNow(s) ? 'passthrough' : gridNow(s) ? 'grid present' : gridNow(s) === false ? 'no grid' : 'grid unknown';
       const acBad = s.switches?.ac_conflict === true, dcBad = s.switches?.dc_conflict === true;   // switch off, output measured: neither is taken as the state

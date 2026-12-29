@@ -35,6 +35,7 @@ class ChargeCounter:
         self.rest_a = float(c.get("rest_a", 0.5))
         self.hold_s = float(c.get("hold_s", 60))
         self.path = os.path.join(data_dir, "charge.json")
+        self.generation = (cfg.get("rs485") or {}).get("generation")
         self.raw_dir = os.path.join(data_dir, "raw")
         self.packs = {}          # name -> {ah, last_t, last_a, full_t, top_since}
         self.seen_m = {}         # name -> monotonic time of the last reply (not saved: only this run counts)
@@ -96,7 +97,10 @@ class ChargeCounter:
 
     # ---- persistence
     def save(self):
-        powerstate.store(self.path, {"saved": time.time(), "packs": self.packs})
+        data = {"saved": time.time(), "packs": self.packs}
+        if self.generation:
+            data["generation"] = self.generation
+        powerstate.store(self.path, data)
 
     @staticmethod
     def _invalid(d):
@@ -118,7 +122,7 @@ class ChargeCounter:
         d = powerstate.load(self.path, self._invalid, lambda detail: None)
         self.packs = {}
         self.seen_m.clear()
-        if d is None:
+        if d is None or d.get("generation") != self.generation:
             return False
         for name, p in d["packs"].items():
             self.packs[name] = dict(p, last_t=None, last_a=None, top_since=None)

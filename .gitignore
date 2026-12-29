@@ -69,6 +69,7 @@
 !/node/shutdown.py
 !/node/spreadstats.py
 !/node/stamp.py
+!/node/standalone_admin.py
 !/node/state.py
 !/node/static/app.css
 !/node/static/app.js

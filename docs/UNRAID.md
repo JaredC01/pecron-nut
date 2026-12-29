@@ -4,7 +4,7 @@ The central dashboard is optional. Each Pi can monitor its power stations and se
 
 ## 1. Prepare the files
 
-Enable Docker on Unraid. In **Releases → v0.1.0**, download **Source code (zip)** and `SHA256SUMS`. Extract the archive and copy the complete folder to a private share on Unraid. Place `SHA256SUMS` in the folder containing `install.sh`. Keep the source separate from appdata, backups and recovery keys.
+Enable Docker on Unraid. In **Releases → v0.2.0**, download **Source code (zip)** and `SHA256SUMS`. Extract the archive and copy the complete folder to a private share on Unraid. Place `SHA256SUMS` in the folder containing `install.sh`. Keep the source separate from appdata, backups and recovery keys.
 
 Open the Unraid web terminal. Change to the extracted directory containing `install.sh`, `.dockerignore`, `dashboard/` and `node/`. Make sure the copy included hidden files. Leave the Pi installer alone on Unraid.
 

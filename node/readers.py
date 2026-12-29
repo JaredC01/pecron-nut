@@ -7,6 +7,7 @@ BLE:   pecron-monitor's BLETransport. Reads, plus ONE write: the AC switch (ac_s
 Each reader runs in its own thread and hands records to a callback.
 """
 
+import os
 import sys
 import threading
 import time
@@ -98,6 +99,8 @@ class RS485Reader(threading.Thread):
     def __init__(self, cfg, on_record, on_event, stop):
         super().__init__(daemon=True, name="rs485")
         self.port = cfg["port"]
+        self.managed = False
+        self.opened_device = None
         self.names = {k.upper(): v for k, v in cfg.get("names", {}).items()}
         self.latency = cfg.get("latency_sysfs")
         self.on_record, self.on_event, self.stop = on_record, on_event, stop
@@ -117,7 +120,11 @@ class RS485Reader(threading.Thread):
         while not self.stop.is_set():
             try:
                 if s is None:
-                    s = serial.Serial(self.port, 115200, timeout=0.05)
+                    s = serial.Serial(self.port, 115200, timeout=0.05,
+                                      **({"exclusive": True} if self.managed else {}))
+                    if self.managed:
+                        info = os.fstat(s.fileno())
+                        self.opened_device = (info.st_dev, info.st_rdev)
                     self.stats["opened"] = True
                     self.on_event("rs485_open", {})
                 chunk = s.read(512)
@@ -125,6 +132,10 @@ class RS485Reader(threading.Thread):
                 if self.stats["opened"] or s is None:
                     self.on_event("rs485_error", {"err": str(e)})
                 self.stats["opened"] = False
+                if s is not None:
+                    s.close()
+                self.opened_device = None
+                buf.clear()
                 s = None
                 self.stop.wait(5)
                 continue
@@ -166,6 +177,8 @@ class RS485Reader(threading.Thread):
                 buf.clear()
         if s:
             s.close()
+        self.opened_device = None
+        self.stats["opened"] = False
 
 
 # ---------------------------------------------------------------- Bluetooth

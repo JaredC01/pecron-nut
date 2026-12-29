@@ -178,6 +178,18 @@ def links_ok(status):
                  or links.get("rs485", {}).get("ok") is True))
 
 
+def adapter_status(config, status, elapsed):
+    """Use the node's freshness decision for this assignment, even between polls."""
+    link = (status.get("links") or {}).get("rs485") or {}
+    age, packs = None, 0
+    if (config["port"] and config.get("generation") == link.get("generation")
+            and link.get("age_s") is not None and 0 <= elapsed < 30):
+        age = round(link["age_s"] + elapsed, 1)
+        packs = sum(1 for p in status.get("packs") or []
+                    if p.get("age_s") is not None and p["age_s"] <= 10)
+    return dict(port=config["port"], ok=bool(link.get("ok") and packs), age_s=age, packs=packs)
+
+
 def unit_inventory(sites, pollers, roles):
     """Read-only site admin inventory, including older nodes without an identity overlay."""
     result = []
@@ -194,7 +206,8 @@ def unit_inventory(sites, pollers, roles):
             rows.append(dict(id=u.id, short_code=info["short_code"], name=info["name"], model=info["model"],
                              reachable=u.reachable, capacity_wh=unit.get("capacity_wh") or (st.get("plan") or {}).get("full_wh"),
                              nut_ids=[f"{info['short_code']}-{g['name']}" for g in groups],
-                             legacy_nut_ids=[f"{c}-{g['name']}" for c in unit.get("nut_aliases", []) for g in groups]))
+                             legacy_nut_ids=[f"{c}-{g['name']}" for c in unit.get("nut_aliases", []) for g in groups
+                                             if f"{c}-{g['name']}" not in unit.get("retired_nut_ids", [])]))
         result.append(dict(location=dict(name=site["name"], code=site.get("code") or sid), units=rows))
     return result
 
@@ -334,7 +347,7 @@ def main():
             if not isinstance(body, dict):
                 return handler.send(400, {"error": "Invalid unit configuration request."})
         try:
-            view = identities.view(handler.sess["th"], body)
+            view = identities.view(handler.sess["th"], body, connections=True)
         except provision.Invalid as e:
             return handler.send(400, {"error": str(e)})
         except (OSError, TypeError, KeyError, ValueError, RecursionError):
@@ -346,6 +359,12 @@ def main():
             u = p.unit(row["id"])
             status = u.status if u and u.reachable and u.status else {}
             row["ble_mapping"] = provision.mapping_status(installed, row["id"], status)
+            links = status.get("links") or {}
+            elapsed = time.time() - u.status_t if status and u.status_t else float("inf")
+            row["rs485"] = adapter_status(row["rs485"], status, elapsed)
+            nut = links.get("nut") or {}
+            if nut.get("enabled") and isinstance(nut.get("clients"), dict):
+                row["active_nut_ids"] = sorted(nut["clients"])
         view["pending"] = any(not u or not u.reachable or
                               ((u.status or {}).get("unit") or {}).get("identity_revision") != view["revision"]
                               for u in (p.unit(row["id"]) for row in view["units"]))
@@ -1080,6 +1099,24 @@ def main():
                     return self.send(200, {"ok": True})
                 if path == "/api/setup/identity":
                     return identity_request(self, user, change=True)
+                if path in ("/api/setup/rs485", "/api/setup/retire"):
+                    if not identities or not db.is_global(user["id"]):
+                        return self.send(403, {"error": "Standalone administrator required."})
+                    if not installed.exists():
+                        return self.send(409, {"error": "Complete setup first."})
+                    retire = path == "/api/setup/retire"
+                    try:
+                        body = self.body()
+                        result = identities.manage(self.sess["th"], body, retire=retire)
+                    except provision.Invalid as e:
+                        return self.send(400, {"error": str(e)})
+                    except (OSError, ValueError, TypeError, KeyError, RecursionError):
+                        return self.send(503, {"error": "Check that monitoring is running. Refresh before retrying."})
+                    if retire or body.get("action") == "apply":
+                        db.audit(user["username"], "nut_id_retired" if retire else "rs485_changed",
+                                 "local", {"unit": body["id"], "nut_id": body["nut_id"]} if retire
+                                 else {"unit": body["id"], "enabled": bool(body["port"])}, ip=self.ip())
+                    return self.send(200, result)
                 if path == "/api/setup/points":
                     if not standalone or not db.is_global(user["id"]):
                         return self.send(403, {"error": "Standalone administrator required."})

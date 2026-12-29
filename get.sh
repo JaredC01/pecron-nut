@@ -8,7 +8,7 @@ install_release() (
         exit 1
     fi
 
-    version=v0.1.0
+    version=v0.2.0
     repo=https://github.com/JaredC01/pecron-nut
     work=$(mktemp -d)
     work=$(cd "$work" && pwd -P)
