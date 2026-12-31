@@ -36,7 +36,9 @@
       const first = pending && !out && (!s.reachable || s.grid == null || !s.links_ok);
       const col = first ? 'var(--accent)' : down || (!s.links_ok && !pending) ? 'var(--critical)' : out ? 'var(--warning)' : 'var(--good)';
       const state = first ? 'initializing' : down ? 'node unreachable' : s.mode === 'on_battery' ? 'on battery' : out ? 'grid down' : s.grid ? 'online · grid' : 'waiting';
-      return `<a class="site-pill ${s.id === site.id ? 'active' : ''}" href="/?site=${encodeURIComponent(s.id)}" style="color:inherit;text-decoration:none"><span class="dot" style="background:${col}"></span><b>${esc(s.name)}</b>${(s.units || []).length > 1 ? ' · ' + s.units.map(u => esc(code(u))).join(' · ') : [code((s.units || [])[0]), s.unit].filter(Boolean).map(x => ' · ' + esc(x)).join('')} ${state} · ${s.load_w ?? '–'}\u00a0W</a>`;
+      const overview = s.id === site.id && units.length > 1 && !pick;
+      const line = overview && window.PNUT_SITE_LINE || `${state} · ${s.load_w ?? '–'}\u00a0W`;
+      return `<a class="site-pill ${s.id === site.id ? 'active' : ''}" href="/?site=${encodeURIComponent(s.id)}" style="color:inherit;text-decoration:none"><span class="dot" style="background:${col}"></span><b>${esc(s.name)}</b>${(s.units || []).length > 1 ? ' · ' + s.units.map(u => esc(code(u))).join(' · ') : [code((s.units || [])[0]), s.unit].filter(Boolean).map(x => ' · ' + esc(x)).join('')} <span${overview ? ' id="auSiteLine"' : ''}>${esc(line)}</span></a>`;
     }).join('');
   }
   pills(sites);

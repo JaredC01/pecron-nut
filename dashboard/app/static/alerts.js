@@ -80,7 +80,9 @@
   // What the unit was set up with. Only an explicit false changes the wording; a missing field (older node or
   // dashboard) keeps the original text.
   const bleOnly = x => x?.capabilities?.rs485 === false;        // no pack link: Pecron's reported charge, no cells
-  const monitorOnly = x => x?.capabilities?.manual_ac === false;  // watches only: no shutdown or restore promises
+  // Watches only: no shutdown or restore promises. With a protection state, manual_ac also drops on a sensor fault,
+  // so only "armed" counts there: an armed unit that can't see is blind, never just a monitoring problem.
+  const monitorOnly = x => x?.protection ? x.protection.armed !== true : x?.capabilities?.manual_ac === false;
   const charge = (x, lead = '') => !bleOnly(x) ? `${lead}${pct(x?.est)} estimated`
     : x.soc == null ? 'reported charge unavailable' : `${lead}${pct(x.soc)} reported`;
   const cells = x => bleOnly(x) ? '' : ` · lowest cell ${cell(x?.cell_mv)}`;
@@ -100,12 +102,14 @@
   const isoHms = s => s ? s.slice(11, 19) : '–';
 
   // ---- manual power actions (user, 2026-12-16): blue while running, green when done, failures amber / red
-  function jobWhat(j) { return j.action === 'on' ? 'turn on' : `${j.mode === 'graceful' ? 'graceful ' : ''}power cycle`; }
+  function jobWhat(j) { return j.action === 'on' ? 'turn on' : j.action === 'off' ? 'AC turn-off' : `${j.mode === 'graceful' ? 'graceful ' : ''}power cycle`; }
   function jobLine(x) {
     const j = x.job, t = now(), site = esc(x.name) + (j.units.length ? ' · ' + j.units.map(esc).join(' + ') : ''), btns = [];
     const by = `Started by ${esc(j.by)} at ${hm(j.started_t)}`;
     if (j.ended) {
       btns.push(`<button data-jobdismiss="${esc(j.id)}">Dismiss</button>`);
+      if (j.action === 'off') return { cls: 'pa-back', ic: '✓', head: `${site} · AC turned off · stays off until someone turns it on`,
+        sub: `Turned off by ${esc(j.by)} · read back OFF at ${isoHms(Object.values(j.per || {}).map(p => p.off_at).filter(Boolean).sort().pop())}`, btns };
       const offs = Object.values(j.per || {}).map(p => p.off_at).filter(Boolean).sort();
       const ons = Object.values(j.per || {}).map(p => p.on_at).filter(Boolean).sort();
       const offFor = offs.length && ons.length ? Math.round((new Date(ons[ons.length - 1]) - new Date(offs[0])) / 1000) : null;
@@ -114,20 +118,20 @@
     }
     const left = j.until_t ? clock(j.until_t - t) : '';
     if (j.phase === 'grace') {
-      if (x.can_act && !j.nut_paused && !j.waiting_for) btns.push(`<button data-cyclenow="${esc(j.id)}" data-site="${esc(x.site)}" data-units="${esc(j.units.join(','))}">Cycle now</button>`);
+      if (x.can_act && !j.nut_paused && !j.waiting_for) btns.push(`<button data-cyclenow="${esc(j.id)}" data-site="${esc(x.site)}" data-units="${esc(j.units.join(','))}">${j.action === 'off' ? 'Turn off now' : 'Cycle now'}</button>`);
       if (x.can_force && j.nut_paused && j.waiting_for === 'nut') btns.push(`<button data-force="${esc(j.id)}" data-site="${esc(x.site)}" data-name="${site}" data-units="${esc(j.units.join(','))}">Force power cycle…</button>`);
-      if (j.waiting_for === 'telemetry') return { cls: 'pa-info', ic: '⟳', head: `${site} · graceful power cycle · waiting for readings`,
+      if (j.waiting_for === 'telemetry') return { cls: 'pa-info', ic: '⟳', head: `${site} · ${jobWhat(j)} · waiting for readings`,
         sub: `${by} · AC remains on until the Pi can verify the reserve`, btns };
-      if (j.nut_paused) return { cls: 'pa-info', ic: '⟳', head: `${site} · graceful power cycle · paused: NUT server down`,
+      if (j.nut_paused) return { cls: 'pa-info', ic: '⟳', head: `${site} · ${jobWhat(j)} · paused: NUT server down`,
         sub: `${by} · ${j.grace_paused ? 'the remaining wait resumes' : 'the full wait restarts'} when NUT can serve the shutdown signal again`, btns };
-      return { cls: 'pa-info', ic: '⟳', head: `${site} · graceful power cycle · AC off in ${left}`,
-        sub: `${by} · every NUT stage was told to shut down · AC off for ${j.off_s}\u00a0s, then back on`, btns };
+      return { cls: 'pa-info', ic: '⟳', head: `${site} · ${jobWhat(j)} · AC off in ${left}`,
+        sub: `${by} · every NUT stage was told to shut down · ${j.action === 'off' ? 'AC then stays off until someone turns it on' : `AC off for ${j.off_s}\u00a0s, then back on`}`, btns };
     }
     if (j.phase === 'on' && j.recovery_wait?.length) return { cls: 'pa-info', ic: '⟳',
       head: `${site} · waiting for readings before restoring AC`,
       sub: `${esc(j.recovery_wait.join(', '))} · the Pi checks battery and Bluetooth readings for up to 2 min`, btns };
     const head = j.phase === 'connect' ? `${site} · ${jobWhat(j)} · connecting over Bluetooth`
-      : j.phase === 'off' ? `${site} · power cycle · turning AC off`
+      : j.phase === 'off' ? `${site} · ${j.action === 'off' ? '' : 'power cycle · '}turning AC off`
       : j.phase === 'reconcile' ? `${site} · power cycle · checking the AC after a node restart`
       : j.phase === 'wait' && j.until_t > t ? `${site} · AC off · back on in ${left}`
       : j.phase === 'wait' ? `${site} · turning AC back on`
@@ -137,6 +141,12 @@
   }
   function powerLine(i) {
     const j = i.job || {}, site = esc(i.name), btns = [];
+    if (i.kind === 'power' && j.action === 'off') {
+      btns.push(`<button data-dismiss="${i.id}">Dismiss</button>`);
+      const head = { connect_failed: "AC not turned off: couldn't connect", off_failed: 'AC turn-off not confirmed',
+        interrupted: 'AC turn-off interrupted', reserve: 'AC not turned off: reserve protection takes over' }[j.result] || 'AC turn-off stopped with an error';
+      return { cls: 'pa-wait', ic: '⚠', head: `${site} · ${head}`, sub: `Started by ${esc(j.by)} at ${hm(j.started_t)} · ${esc(j.detail || '')}`, btns };
+    }
     if (i.kind === 'power') {
       btns.push(`<button data-dismiss="${i.id}">Dismiss</button>`);
       const head = j.result === 'connect_failed' ? `${site} · ${jobWhat(j)} not started: couldn't connect` : j.result === 'off_failed' ? `${site} · ${jobWhat(j)}: AC off not confirmed`

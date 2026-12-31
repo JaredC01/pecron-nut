@@ -25,7 +25,7 @@ import time
 
 VERSION = "Network UPS Tools upsd 2.8.1 - pecron-node"
 NETVER = "1.3"
-# Serialize login admission with retirement. Never hold this while sending to a client.
+# Serialize login admission with ID retirement and credential rotation. Never send under this lock.
 admission = threading.RLock()
 
 
@@ -218,16 +218,17 @@ class Handler(socketserver.StreamRequestHandler):
                 return self.send("ERR USERNAME-REQUIRED")
             if self.pw is None:
                 return self.send("ERR PASSWORD-REQUIRED")
-            want = srv.users.get(self.user)   # Neon QA 2026-12-21: an unknown user is refused outright (no stand-in)
-            if want is None or not secrets.compare_digest(str(want).encode(), self.pw.encode()):
-                return self.send("ERR ACCESS-DENIED")
             with admission:
-                # The initial snapshot may predate a concurrent retirement.
-                accepted = a[1] in srv.snapshot()
+                # The initial snapshot and PASSWORD may predate a retirement or reset.
+                want = srv.users.get(self.user)
+                valid = want is not None and secrets.compare_digest(str(want).encode(), self.pw.encode())
+                accepted = valid and a[1] in srv.snapshot()
                 if accepted:
                     self.login = a[1]
                     with srv.clients_lock:
                         srv.clients.setdefault(a[1], set()).add(self.client_address)
+            if not valid:
+                return self.send("ERR ACCESS-DENIED")
             if not accepted:
                 return self.send("ERR UNKNOWN-UPS")
             return self.send("OK")

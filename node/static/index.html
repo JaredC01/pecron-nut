@@ -19,7 +19,8 @@
   <section class="tab on" id="t-overview">
     <div class="row"><div class="card statusbar">
       <div><div class="state"><span class="badge" id="stateBadge"></span><span id="stateText"></span></div>
-        <div class="lastout" id="lastOut"></div><div class="lastout" id="pairNote"></div></div>
+        <div class="lastout" id="lastOut"></div><div class="lastout" id="pairNote"></div>
+        <div class="protline" id="protState" hidden></div></div>
       <div class="steps" id="steps"></div>
     </div></div>
     <div class="row tiles" id="tiles"></div>
@@ -60,8 +61,12 @@
       </div>
       </div>
       <div class="ov-side">
-        <div class="card"><h3><span>Links</span> <small id="nodeName"></small></h3><div class="kv" id="links"></div></div>
+        <div class="card"><h3><span>Links</span> <small id="nodeName"></small></h3><div class="kv" id="links"></div>
+          <div class="ladm" id="localAdmin" hidden><span>Local Admin</span><a id="localAdminLink" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" aria-describedby="localAdminNote" hidden>Open local Admin<span aria-hidden="true"> ↗</span></a><span id="localAdminOff" hidden>Not available</span><small id="localAdminNote"></small></div></div>
         <div class="card" id="piUpsCard" hidden><h3><span>Pi UPS</span> <button type="button" class="linkbtn" id="piUpsOpen">Details</button></h3><div id="piUpsMini"></div></div>
+        <div class="card hist" id="piUseCard"><h3><span>Pi</span><span class="pi-up">Up <b id="piUp">–</b></span><span class="pi-health" id="piHealth"></span><span class="pi-more" id="piMore"></span></h3>
+          <div class="pi-rows"><div class="pi-now" id="piUse"></div><div class="chart" id="chPi" role="img" aria-label="CPU, RAM and CPU temperature history"></div></div>
+        </div>
         <div class="card"><h3><span>Recent events</span> <span class="lvchips small" id="recentChips"></span></h3><table id="recentEvents"></table></div>
         <div class="card epcard" id="epCard" title="Local Display: what the panel should show. Click for full size.">
           <div class="eprow"><b class="eph">Local Display</b><span class="pill" id="epChip">–</span><small class="muted" id="epInfoMini"></small><small class="muted ephint"><span class="hov">hover to preview · </span>click for full size</small></div>

@@ -1,8 +1,8 @@
 """User admin from the command line (passwords are typed at a hidden prompt).
 
-  python manage.py add-user <name> [--admin] [--email <address>]   --admin = global admin (every site, also later ones)
+  python manage.py add-user <name> [--admin] [--email <address>]   --admin = Pi admin on this Pi or Global admin on this central dashboard
   python manage.py set-email <name> <address|none>   address for alert emails
-  python manage.py set-global <name> <on|off>    global admin flag
+  python manage.py set-global <name> <on|off>    same role as --admin, on this installation only
   python manage.py set-role <name> <site> <viewer|operator|admin|none>
   python manage.py passwd <name>                 also signs that user out everywhere
   python manage.py reset-2fa <name>              removes 2FA (lost phone and codes); they set it up again
@@ -24,6 +24,7 @@ import getpass
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 import re
@@ -58,7 +59,9 @@ def main(argv):
         print(__doc__)
         return 1
     db = DB(str(DATA / "dashboard.db"))
-    sites = simpleconf.load(DATA / "config.ini")["sites"]
+    cfg = simpleconf.load(DATA / "config.ini")
+    sites = cfg["sites"]
+    admin_role = "Pi admin" if cfg.get("standalone") == "yes" else "Global admin"
     db.site_ids = [s["id"] for s in sites]
     # every node request from here checks the saved certificate pins, like the server (Astra round 3 H-H)
     nodehttp.PINS = nodehttp.audited_pins(DATA, db, sites, "cli")
@@ -77,7 +80,7 @@ def main(argv):
         if "--admin" in argv:
             db.set_global(uid, True)
         db.audit("cli", "user_added", None, {"user": argv[1], "global_admin": "--admin" in argv})
-        print(f"Added {argv[1]}." + (" Global admin (set up 2FA at first sign-in)." if "--admin" in argv else " No site roles yet."))
+        print(f"Added {argv[1]}." + (f" {admin_role} (set up 2FA at first sign-in)." if "--admin" in argv else " No site roles yet."))
     elif cmd == "set-global" and len(argv) == 3 and argv[2] in ("on", "off"):
         u = db.user(username=argv[1])
         if not u:
@@ -85,7 +88,7 @@ def main(argv):
             return 1
         db.set_global(u["id"], argv[2] == "on")
         db.audit("cli", "user_changed", None, {"user": argv[1], "global_admin": argv[2] == "on"})
-        print(f"{argv[1]}: global admin {argv[2]}.")
+        print(f"{argv[1]}: {admin_role} {argv[2]}.")
     elif cmd == "set-email" and len(argv) == 3:
         u = db.user(username=argv[1])
         email = None if argv[2].lower() == "none" else argv[2]
@@ -179,6 +182,9 @@ def main(argv):
             print("Pushover didn't accept these:", e)
             print("Nothing saved.")
             return 1
+        if db.pushover_in_use(time.time()):
+            print("Wait for outstanding Pushover repeats to stop before changing delivery.")
+            return 1
         pushover.save(DATA, cfg)
         db.audit("cli", "pushover_settings_changed", None, {"group": pushover.short(cfg["group"])})
         print("Saved." + (f" The delivery group has {n} member(s)." if n is not None else ""))
@@ -262,7 +268,7 @@ def main(argv):
             print("  trusted.")
     elif cmd == "list":
         for u in db.users():
-            print(f"{u['username']:20} {u['email'] or '(no email)':30} {'disabled ' if u['disabled'] else ''}{'GLOBAL ' if u['global_admin'] else ''}{'2fa ' if u['twofa'] else ''}{u['roles']}")
+            print(f"{u['username']:20} {u['email'] or '(no email)':30} {'disabled ' if u['disabled'] else ''}{admin_role + ' ' if u['global_admin'] else ''}{'2fa ' if u['twofa'] else ''}{u['roles']}")
     else:
         print(__doc__)
         return 1

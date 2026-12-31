@@ -26,6 +26,10 @@ class PushError(Exception):
     pass
 
 
+class Rejected(PushError):
+    """The provider explicitly refused the request, as opposed to a lost reply."""
+
+
 def path(data_dir):
     return Path(data_dir) / "pushover.json"
 
@@ -69,12 +73,14 @@ def _call(method, url, fields=None, timeout=20):
         j = json.loads(raw or b"{}")
     except ValueError:
         j = {}
+    if 400 <= code < 500 or (code == 200 and j.get("status") == 0):
+        raise Rejected(f"Pushover refused the request (HTTP {code}).")
     if code != 200 or j.get("status") != 1:
         raise PushError(f"Pushover refused the request (HTTP {code}).")
     return j
 
 
-def send(cfg, title, message, priority=0, url=None, url_title=None, retry_s=1800, expire_s=10800):
+def send(cfg, title, message, priority=0, url=None, url_title=None, retry_s=1800, expire_s=10800, tag=None):
     """Send to the delivery group. Emergency (priority 2) repeats every retry_s until acknowledged or expire_s
     runs out, and returns the receipt id; other priorities return None."""
     if not cfg:
@@ -85,7 +91,11 @@ def send(cfg, title, message, priority=0, url=None, url_title=None, retry_s=1800
         f["url"], f["url_title"] = url[:512], (url_title or "")[:100]
     if priority == 2:
         f["retry"], f["expire"] = max(30, int(retry_s)), min(10800, int(expire_s))
+        if tag:
+            f["tags"] = tag
     j = _call("POST", f"{API}/1/messages.json", f)
+    if priority == 2 and not (isinstance(j.get("receipt"), str) and j["receipt"].strip()):
+        raise PushError("Missing emergency receipt.")
     return j.get("receipt")
 
 
@@ -105,6 +115,12 @@ def receipt(cfg, rid):
 def cancel(cfg, rid):
     """Stop an emergency message's repeats (someone acknowledged it on the dashboard)."""
     return _call("POST", f"{API}/1/receipts/{urllib.parse.quote(rid)}/cancel.json", {"token": cfg["token"]})
+
+
+def cancel_tag(cfg, tag):
+    """Cancel only the emergency whose response may have been lost."""
+    return _call("POST", f"{API}/1/receipts/cancel_by_tag/{urllib.parse.quote(tag, safe='')}.json",
+                 {"token": cfg["token"]})
 
 
 def validate(cfg):

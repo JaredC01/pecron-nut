@@ -5,10 +5,10 @@ A separate service on purpose (user, 2026-12-21): it only reads the frame the no
 `pecron` user (spi + gpio groups), system Python (python3-pil, python3-spidev, python3-lgpio).
 
 Refresh rules:
-- poll every POLL_S; refresh only when the frame changed, at most once per MIN_GAP_S;
+- poll every POLL_S for routine snapshots and urgent updates from the node;
 - partial refresh (about 1 s, no flash) for small changes;
-- full refresh (about 3 s, flashes) when much of the screen changed (a new screen such as ON BATTERY),
-  every FULL_EVERY partials, or after FULL_MAX_S, to clear ghosting;
+- full refresh (about 3 s, flashes) on a large change once FULL_MIN_S has elapsed since the last full,
+  after MAX_PARTIALS on the next change, or after FULL_MAX_S even on a static frame;
 - the panel stays awake while the service runs (deep sleep only on stop);
 - node unreachable for NODE_DOWN_S: the last frame stays, with the stale border and a black
   "NODE NOT RUNNING" band over the footer (cleared when the node answers again).
@@ -33,10 +33,13 @@ from PIL import Image, ImageChops, ImageDraw, ImageFont
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import panel  # noqa: E402
 
-POLL_S = 10
-MIN_GAP_S = 20
-FULL_EVERY = 60          # partials between full refreshes
-FULL_MAX_S = 3600        # and at least one full refresh an hour
+POLL_S = 1
+MIN_GAP_S = 2
+# Routine snapshots hit the wall-clock limit first. Even at the fastest
+# allowed cadence the count alone cannot cause a flash within five minutes.
+MAX_PARTIALS = 150
+FULL_MAX_S = 20 * 60
+FULL_MIN_S = 5 * 60      # avoid two flashes when a short outage clears
 BIG_CHANGE = 0.20        # share of pixels changed that counts as a new screen
 NODE_DOWN_S = 60
 STATUS = Path("/run/pecron-epaper/status.json")
@@ -144,14 +147,17 @@ class Display:
         if self.state == "not_detected" and now - self.last_t < 60:
             return None
         if self.shown is not None and not force_full:
-            if img.tobytes() == self.shown.tobytes():
-                return None
             if now - self.last_t < MIN_GAP_S:
                 return None
+            if now - self.last_full >= FULL_MAX_S:
+                force_full = True
+            elif img.tobytes() == self.shown.tobytes():
+                return None
+            elif self.partials >= MAX_PARTIALS:
+                force_full = True
         changed = 1.0 if self.shown is None else \
             sum(ImageChops.difference(img.convert("L"), self.shown.convert("L")).histogram()[1:]) / (W * H)
-        full = (force_full or self.shown is None or changed >= BIG_CHANGE
-                or self.partials >= FULL_EVERY or now - self.last_full >= FULL_MAX_S)
+        full = force_full or self.shown is None or (changed >= BIG_CHANGE and now - self.last_full >= FULL_MIN_S)
         buf = panel.to_buf(img, self.rotate)
         kind = "full" if full else "partial"
         self.last_attempt = f"{kind} {datetime.now():%H:%M:%S}"
@@ -165,7 +171,7 @@ class Display:
         except (panel.BusyTimeout, OSError, panel.lgpio.error) as e:
             self.failed(e)
             return None
-        self.last_t = time.monotonic()
+        self.last_t = now  # start-to-start, writes remain serialized
         self.error = None
         if not self.p.responded:
             self.count["unconfirmed"] += 1
@@ -214,6 +220,7 @@ def main():
     log("started, rotate", a.rotate)
     try:
         while not stop:
+            started = time.monotonic()
             try:
                 frame = fetch(a.url)
             except (OSError, ValueError, http.client.HTTPException) as e:   # a node restart can cut a reply short
@@ -237,9 +244,8 @@ def main():
             write_status(d, down_since is None, down_since)
             if a.once:
                 break
-            for _ in range(POLL_S * 10):
-                if stop:
-                    break
+            deadline = time.monotonic() + 10 if d.state == "error" else started + POLL_S
+            while not stop and time.monotonic() < deadline:
                 time.sleep(0.1)
     finally:
         d.p.close(power_off=True)   # the image stays on the paper with the panel unpowered

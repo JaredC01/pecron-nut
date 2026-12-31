@@ -14,6 +14,7 @@ Round 3 (2026-12-21, previews A and B approved by the user):
   accut      the automatic AC cut (reserve, or the AC cycle after grid return) failed: emergency, also during a mute
 """
 
+import secrets
 import threading
 import time
 from types import SimpleNamespace
@@ -28,6 +29,8 @@ import tsinfo
 NODE_SILENT_S = 300      # node incident alerts after this long without data
 NODE_PENDING_S = 30      # ...and shows on the page (amber) after this long, so a missed poll shows nothing
 PO_EXPIRE_S = 10800      # Pushover keeps repeating an emergency for at most 3 h; then a fresh one goes out
+PO_BACKOFF = (30, 60, 120, 240, 300)
+PO_REJECT_S = 900
 RECEIPT_POLL_S = 60
 QUOTA_CHECK_S = 6 * 3600  # Pushover monthly count lookup (every push also updates it)
 TICK_S = 5
@@ -88,6 +91,7 @@ def snapshot(st):
     b, pw = st.get("battery") or {}, st.get("power") or {}
     return {"est": (b.get("charge") or {}).get("total_pct"), "soc": b.get("soc_ble"),
             "capabilities": st.get("capabilities"),
+            "protection": {"armed": st["protection"].get("armed")} if st.get("protection") else None,
             "load_w": pw.get("load_w"), "remain_min": pw.get("remain_min"),
             "cell_mv": b.get("cell_min"), "cell_at": cell_location(st)}
 
@@ -143,6 +147,8 @@ def bluetooth_only(x):
 
 
 def monitor_only(x):
+    if x.get("protection"):
+        return x["protection"].get("armed") is not True
     return (x.get("capabilities") or {}).get("manual_ac") is False
 
 
@@ -224,6 +230,7 @@ class Engine(threading.Thread):
                 except ValueError:
                     pass
         self.next_secret_check = 0
+        self.next_cleanup = 0
         self.next_quota_check = 0
 
     # Presentation only. Detection and delivery keep their original clocks.
@@ -370,6 +377,14 @@ class Engine(threading.Thread):
                 self.follow_up(sid, inc, now)
 
     def tick_global(self, now):
+        if now >= self.next_cleanup:
+            self.next_cleanup = now + 30
+            # Closed and acknowledged incidents no longer get normal follow-up ticks.
+            for row in self.db.q("SELECT id FROM incidents WHERE (ended_t >= ? OR acked_t >= ?) "
+                                 "AND (json_extract(stats,'$.po_pending') IS NOT NULL OR "
+                                 "(receipt IS NOT NULL AND coalesce(ack_via,'') != 'pushover'))",
+                                 (now-PO_EXPIRE_S-120,)*2):
+                self.stop_repeats(self.db.incident(row[0]), now)
         if now >= self.next_quota_check:  # monthly Pushover count, also right after a restart
             self.next_quota_check = now + QUOTA_CHECK_S
             po = pushover.load(self.data)
@@ -635,13 +650,14 @@ class Engine(threading.Thread):
     def with_starter(self, sid, j):
         people = list(self.db.recipients(sid))
         u = self.db.user(username=j.get("by") or "")
-        if u and u["email"] and not u["disabled"] and all(n != u["username"] for n, _ in people):
+        if (u and u["email"] and not u["disabled"]
+                and all(n != u["username"] and a.casefold() != u["email"].casefold() for n, a in people)):
             people.append((u["username"], u["email"]))
         return people
 
     def text_power(self, sid, j, push=False):
         site = self.sites[sid]["name"]
-        what = "power cycle" if j.get("action") == "cycle" else "turn on"
+        what = {"cycle": "power cycle", "off": "turn off"}.get(j.get("action"), "turn on")
         units = ", ".join(j.get("units") or [])
         both = len(j.get("units") or []) > 1
         res = j.get("result")
@@ -678,6 +694,78 @@ class Engine(threading.Thread):
                                                      **({"muted_until": hm(m["until"])} if m else {})})
         self.follow_up(sid, inc, now)
 
+    def stop_repeats(self, inc, now):
+        """Cancel a known receipt, or use the saved tag if the response was lost."""
+        s = inc["stats"]
+        if not (inc["receipt"] or s.get("po_pending")):
+            return True
+        if now < s.get("po_cancel_at", 0):
+            return False
+        until = s.get("po_until", (inc["last_po"] or now) + PO_EXPIRE_S + 60)
+        if now < until:
+            try:
+                po = pushover.load(self.data)
+                if not po:
+                    raise pushover.PushError("Unavailable")
+                if inc["receipt"]:
+                    pushover.cancel(po, inc["receipt"])
+                else:
+                    pushover.cancel_tag(po, s["po_pending"])
+            except Exception:
+                s["po_cancel_at"] = now + 60
+                self.db.update_incident(inc["id"], stats=s)
+                self.fail("pushover", inc["site"], "Could not confirm cancellation of emergency repeats.")
+                return False
+        if s.get("po_pending"):
+            # A lost reply cannot tell us whether the local emergency was delivered.
+            # Keep the all-clear eligible even if central takes over before recovery.
+            s["po_uncertain"] = True
+        for key in ("po_pending", "po_until", "po_cancel_at", "po_single_at", "next_poll"):
+            s.pop(key, None)
+        inc.update(receipt=None, last_po=None)
+        self.db.update_incident(inc["id"], receipt=None, last_po=None, stats=s)
+        return True
+
+    def emergency(self, sid, inc, now, retry_s):
+        s = inc["stats"]
+        if now < s.get("po_retry_at", 0):
+            return
+        # Don't stack repeating messages if the previous HTTP response was lost.
+        if s.get("po_pending") and not self.stop_repeats(inc, now):
+            # The cancellation endpoint itself could be unavailable. Keep a route for
+            # urgent delivery without creating another uncancellable repeating alert.
+            if now >= s.get("po_single_at", 0):
+                s["po_single_at"] = now + max(60, retry_s)
+                self.db.update_incident(inc["id"], stats=s)
+                title, text = self.text_alert(sid, inc, now, push=True)
+                if self.push(sid, title, text, priority=1) is not False:
+                    s["po_n"] = s.get("po_n", 0) + 1
+                    self.db.update_incident(inc["id"], stats=s)
+            return
+        title, text = self.text_alert(sid, inc, now, push=True, again=bool(inc["last_po"]))
+        index = min(s.get("po_failures", 0), len(PO_BACKOFF)-1)
+        tag = secrets.token_hex(16)
+        s.update(po_pending=tag, po_until=now+PO_EXPIRE_S+60, po_retry_at=now+PO_BACKOFF[index],
+                 po_failures=index+1)
+        # Persist before I/O. The detector and the site loop can both run on this tick.
+        inc.update(receipt=None, last_po=None)
+        self.db.update_incident(inc["id"], receipt=None, last_po=None, stats=s)
+        try:
+            rid = self.push(sid, title, text, priority=2, retry_s=retry_s, tag=tag)
+        except pushover.Rejected:
+            s.pop("po_pending")
+            s.pop("po_until")
+            s["po_retry_at"] = now + PO_REJECT_S
+            self.db.update_incident(inc["id"], stats=s)
+            return
+        if not rid:
+            return
+        for key in ("po_pending", "po_retry_at", "po_failures", "next_poll"):
+            s.pop(key, None)
+        s["po_n"] = s.get("po_n", 0) + 1
+        inc.update(last_po=now, receipt=rid)
+        self.db.update_incident(inc["id"], last_po=now, receipt=rid, stats=s)
+
     def follow_up(self, sid, inc, now):
         """Initial sends, repeats, reminders and the Pushover acknowledgement check for an alerted incident."""
         s = inc["stats"]
@@ -689,21 +777,8 @@ class Engine(threading.Thread):
             return
         if (self.db.mute(sid) or self.delegated()) and not inc["kind"].startswith(("acon", "acrestore", "accut")):  # AC trouble goes out even during a mute
             s["muted_any"] = True
-            upd = {"stats": s}
-            if inc["receipt"]:
-                # Audit 2026-12-21: an emergency already out keeps repeating on phones: stop it for the mute;
-                # a fresh one goes out when the mute ends (if the incident is still on)
-                po = pushover.load(self.data)
-                stopped = not po
-                if po:
-                    try:
-                        pushover.cancel(po, inc["receipt"])
-                        stopped = True
-                    except pushover.PushError as e:
-                        self.fail("pushover", sid, f"stopping the repeats for the mute: {e}")
-                if stopped:   # a failed cancel keeps the receipt, so the next tick tries again
-                    upd.update(receipt=None, last_po=None)
-            self.db.update_incident(inc["id"], **upd)
+            self.db.update_incident(inc["id"], stats=s)
+            self.stop_repeats(inc, now)
             return
         cfg = self.db.alert_settings(sid)
         po = pushover.load(self.data)
@@ -733,13 +808,7 @@ class Engine(threading.Thread):
                 self.db.update_incident(inc["id"], stats=s)
             return
         if po and (not inc["last_po"] or now - inc["last_po"] >= PO_EXPIRE_S):
-            again = bool(inc["last_po"])
-            title, text = self.text_alert(sid, inc, now, push=True, again=again)
-            rid = self.push(sid, title, text, priority=2, retry_s=cfg["po_min"] * 60)
-            if rid is not False:
-                s["po_n"] = s.get("po_n", 0) + 1
-                self.db.update_incident(inc["id"], last_po=now, receipt=rid, stats=s)
-                inc["last_po"], inc["receipt"] = now, rid
+            self.emergency(sid, inc, now, cfg["po_min"] * 60)
         if not inc["last_email"] or now - inc["last_email"] >= cfg["email_min"] * 60:
             n = s.get("email_n", 0) + 1
             subject, body = self.text_alert(sid, inc, now, reminder=n - 1 if inc["last_email"] else 0)
@@ -774,12 +843,8 @@ class Engine(threading.Thread):
             self.db.update_incident(iid, acked_t=t, acked_by=who, ack_via=via, stats=s)
             self.db.audit(who if via == "dashboard" else "pushover", "alert_acked", inc["site"],
                           {"kind": inc["kind"], "incident": iid, "by": who, "via": via})
-            po = pushover.load(self.data)
-            if po and inc["receipt"] and via == "dashboard":
-                try:
-                    pushover.cancel(po, inc["receipt"])
-                except pushover.PushError as e:
-                    self.fail("pushover", inc["site"], f"stopping the repeats: {e}")
+            if via == "dashboard":
+                self.stop_repeats(inc, t)
             return True
 
     def send_ack(self, sid, inc):
@@ -799,13 +864,11 @@ class Engine(threading.Thread):
             return
         self.db.update_incident(inc["id"], ended_t=now)
         inc["ended_t"] = now
-        po = pushover.load(self.data)
-        if po and inc["receipt"] and not inc["acked_t"]:
-            try:
-                pushover.cancel(po, inc["receipt"])
-            except pushover.PushError as e:
-                self.fail("pushover", sid, f"stopping the repeats: {e}")
-        muted = bool(self.db.mute(sid)) or (self.delegated() and not any(inc["stats"].get(k) for k in ("po_n", "email_n", "hook_stage", "warn_sent")))
+        if not inc["acked_t"]:
+            self.stop_repeats(inc, now)
+        notified = any(inc["stats"].get(k) for k in
+                       ("po_n", "po_pending", "po_uncertain", "email_n", "hook_stage", "warn_sent"))
+        muted = bool(self.db.mute(sid)) or (self.delegated() and not notified)
         if quiet:
             inc["stats"]["quiet"] = True
             self.db.update_incident(inc["id"], stats=inc["stats"])
@@ -896,7 +959,7 @@ class Engine(threading.Thread):
             return self.text_autoac(sid, inc, now, push, again, reminder, site, whole, cfg)
         if inc["kind"].startswith("acon"):
             j, off = inc["stats"].get("job") or {}, inc["stats"].get("off") or []
-            what = "power cycle" if j.get("action") == "cycle" else "turn on"
+            what = {"cycle": "power cycle", "off": "turn off"}.get(j.get("action"), "turn on")
             detail = j.get("detail") or f"{', '.join(off)}: AC ON not confirmed."
             if push:
                 return (f"{site}: {', '.join(off)} AC NOT BACK ON", f"{what.capitalize()} by {j.get('by')}. "
@@ -1191,14 +1254,19 @@ class Engine(threading.Thread):
         self.db.audit("system", "alert_sent", sid, {"channel": "webhook", "event": event})
         return True
 
-    def push(self, sid, title, text, priority=0, retry_s=1800):
+    def push(self, sid, title, text, priority=0, retry_s=1800, tag=None):
         """Returns the receipt (emergency), None (sent) or False (not set up or failed)."""
         po = pushover.load(self.data)
         if not po:
             return False
         try:
             rid = pushover.send(po, title, text, priority=priority, url=self.link(sid) or None,
-                                url_title="Open the dashboard", retry_s=retry_s, expire_s=PO_EXPIRE_S)
+                                url_title="Open the dashboard", retry_s=retry_s, expire_s=PO_EXPIRE_S, tag=tag)
+        except pushover.Rejected:
+            self.fail("pushover", sid, "Pushover rejected the request. Check the token, group and quota.")
+            if priority == 2:
+                raise
+            return False
         except Exception:
             self.fail("pushover", sid, "Pushover delivery failed. Check the token, group and quota.")
             return False

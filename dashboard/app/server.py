@@ -40,6 +40,8 @@ except ImportError:  # running from the source tree: they live in node/
 from poller import SitePoller
 import simpleconf
 import fleet
+import guest
+import dispatch
 
 HERE = Path(__file__).resolve().parent
 STATIC = HERE / "static"
@@ -190,6 +192,55 @@ def adapter_status(config, status, elapsed):
     return dict(port=config["port"], ok=bool(link.get("ok") and packs), age_s=age, packs=packs)
 
 
+def _nominal_pack_wh(model, addr, reported):
+    """Display hint only. A page 03 weight isn't a label or a model number."""
+    if type(reported) is not int:
+        return None
+    if addr != "FF":
+        # The 4,900 Wh match is provisional, based on the F5000 host alone.
+        return {3650: 3840, 3070: 3072, 4900: 5120}.get(reported)
+    if not isinstance(model, str):
+        return None
+    match = re.fullmatch(r"(?:PECRON[ -]*)?(E3800|F5000)(?:[ -]*LFP)?", model.strip(), re.I)
+    if match:
+        return {("E3800", 3650): 3840, ("F5000", 4900): 5120}.get((match[1].upper(), reported))
+    return None
+
+
+def adapter_view(config, status, elapsed):
+    view = adapter_status(config, status, elapsed)
+    if view["ok"] and elapsed < 10:
+        view["telemetry"] = {
+            p["addr"]: {k: p["bms"].get(k) for k in
+                        ("reported_wh", "charging_flag", "counter", "counter_delta", "discharge_ah")}
+            for p in status.get("packs") or []
+            if isinstance(p.get("bms"), dict) and isinstance(p.get("addr"), str)
+            and re.fullmatch(r"FF|0[0-5]", p["addr"]) and p.get("age_s") is not None
+            and 0 <= p["age_s"] <= 10 - elapsed}
+        unit = status.get("unit")
+        model = unit.get("model") if isinstance(unit, dict) else None
+        for addr, sample in view["telemetry"].items():
+            sample["nominal_wh"] = _nominal_pack_wh(model, addr, sample["reported_wh"])
+            if addr != "FF" and sample["nominal_wh"] == 5120:
+                sample["nominal_provisional"] = True
+    if config.get("saved_ratings"):
+        view["saved_ratings"] = config["saved_ratings"]
+    if "ratings" in config:
+        link = (status.get("links") or {}).get("rs485") or {}
+        current = config.get("generation") == link.get("generation") and 0 <= elapsed < 30
+        packs = (status.get("packs") or []) if current else []
+        addresses = sorted({p["addr"] for p in packs if isinstance(p.get("addr"), str)
+                            and re.fullmatch(r"FF|0[0-5]", p["addr"])}, key=lambda a: (a != "FF", a))
+        # Use ages at the same poll. The monitor checks live freshness again at commit.
+        fresh = {p.get("addr") for p in packs if p.get("age_s") is not None and 0 <= p["age_s"] <= 10}
+        counted = set(link.get("counted", ())) if current else set()
+        missing = bool(counted - fresh)
+        ready = (view["ok"] and elapsed < 10 and "FF" in addresses and len(addresses) == len(packs)
+                 and set(addresses) == fresh == counted)
+        view["ratings"] = dict(config["ratings"], addresses=addresses, ready=ready, missing_counted=missing)
+    return view
+
+
 def unit_inventory(sites, pollers, roles):
     """Read-only site admin inventory, including older nodes without an identity overlay."""
     result = []
@@ -212,9 +263,40 @@ def unit_inventory(sites, pollers, roles):
     return result
 
 
+def load_based_points(units, poller, expected=None):
+    """Use the monitor's own thresholds, including load adjustments during an outage."""
+    rows = []
+    for uid, name in units:
+        row = dict(id=uid, name=name, plan=None)
+        rows.append(row)
+        u = poller.unit(uid)
+        if not u or not u.reachable or not u.status_t or not 0 <= time.time() - u.status_t < 15:
+            continue
+        status = u.status or {}
+        unit = status.get("unit") or {}
+        if unit.get("id") != uid:
+            continue
+        row["name"] = unit.get("name") or name
+        # A save can precede both the safety tick and the next local poll.
+        # Compare the inputs, since the live Wh values vary with battery load.
+        if expected and uid in expected and status.get("thresholds") != expected[uid]:
+            row["pending"] = True
+            continue
+        plan = status.get("plan") or {}
+        if (status.get("grid") or {}).get("present") is None or not plan.get("groups"):
+            continue
+        row["plan"] = dict(cut_wh=plan["cut_wh"], cut_cell_v=plan.get("cut_cell_v"),
+                           restore_min=plan.get("restore_min"),
+                           groups=[{k: g.get(k) for k in ("label", "wh", "shutdown_min", "backup_cell_v")}
+                                   for g in plan["groups"]])
+    return dict(kind="load_based", units=rows)
+
+
 def main():
     cfg = load_config()
     standalone = cfg.get("standalone") == "yes"
+    # The installer sets standalone on the Pi in both Standalone and Hybrid mode.
+    admin_role = "Pi admin" if standalone else "Global admin"
     password_min = 12 if standalone else 10
     initial = DATA / "first-login"
     installed = DATA / "configured" / "node.yaml"
@@ -234,14 +316,14 @@ def main():
     db.netinfo = tsinfo.lookup  # tailnet sign-ins: device, owner, direct public address or relay
     for name in db.promote_full_admins():  # runs once ever: admins of every site become global
         db.audit("system", "user_changed", None, {"user": name, "global_admin": True, "why": "admin on every site"})
-        print(f"{name} is now a global admin", flush=True)
+        print(f"{name} now has the {admin_role} role", flush=True)
     # node certificates: pinned on first contact, a changed one refused until a global admin trusts it (P1-26)
     nodehttp.PINS = nodehttp.audited_pins(DATA, db, sites.values(), "system")
     pollers = {}
     for s in cfg["sites"]:
         p = SitePoller(s, db, cfg, stop)
         pollers[s["id"]] = p
-    links = fleet.Fleet(DATA, db, pollers, standalone, DASH_VERSION["stamp"], stop)
+    links = fleet.Fleet(DATA, db, pollers, standalone, DASH_VERSION["stamp"], stop, cfg["https_port"])
     if standalone and links.recovery.resume_setup:
         links.recovery.finish_restore()
     engine = alerts.Engine(db, sites, pollers, DATA, cfg["public_url"], stop)
@@ -286,9 +368,30 @@ def main():
                 links.recovery.retrying = False
                 return
 
+    def execute_local(request):
+        detail = dict(unit=request["id"], action=request["action"])
+        try:
+            db.audit(request["by"], "local_request", "local", detail)
+            if request["action"] == "points":
+                if request["role"] != "admin" or time.time() >= request["expires"]:
+                    raise provision.Invalid("Admin approval expired.")
+                response = dict(ok=True, points=provision.points(points_path, request["values"]))
+            else:
+                response = identities._command(request)
+        except provision.Invalid as exc:
+            response = {"error": str(exc)}
+        except Exception:
+            response = {"error": "Unconfirmed. Check the Pi before retrying."}
+        db.audit(request["by"], "local_result", "local", dict(detail, accepted=response.get("ok") is True))
+        return response
+
+    if standalone:
+        links.execute_local = execute_local
     if not pending_setup:
         start_monitoring()
     fails = Fails()
+    nut_reset_lock = threading.Lock()
+    nut_reset_fails = Fails()
     pending = Pending()
     tests = {}  # last test time per user and channel
     force_codes = control.ForceCodes()
@@ -310,7 +413,7 @@ def main():
 
     def display_request(handler, user, change=False):
         if not identities or not db.is_global(user["id"]):
-            return handler.send(403, {"error": "Standalone administrator required."})
+            return handler.send(403, {"error": "Pi admin required."})
         if not installed.exists():
             return handler.send(409, {"error": "Complete setup first."})
         try:
@@ -335,7 +438,7 @@ def main():
             if inventory:
                 return handler.send(200, {"sites": inventory})
         if not identities or not db.is_global(user["id"]):
-            return handler.send(403, {"error": "Standalone administrator required."})
+            return handler.send(403, {"error": "Pi admin required."})
         if not installed.exists():
             return handler.send(409, {"error": "Complete setup first."})
         body = None
@@ -361,7 +464,7 @@ def main():
             row["ble_mapping"] = provision.mapping_status(installed, row["id"], status)
             links = status.get("links") or {}
             elapsed = time.time() - u.status_t if status and u.status_t else float("inf")
-            row["rs485"] = adapter_status(row["rs485"], status, elapsed)
+            row["rs485"] = adapter_view(row["rs485"], status, elapsed)
             nut = links.get("nut") or {}
             if nut.get("enabled") and isinstance(nut.get("clients"), dict):
                 row["active_nut_ids"] = sorted(nut["clients"])
@@ -476,8 +579,7 @@ def main():
             return bool(mine) and {s for s in db.stored_roles(tid) if s in sites} <= mine
 
         def no_manage(self, target):
-            return self.send(403, {"error": f"{target['username']} is a global admin or has access to sites you don't "
-                                            "administer; a global admin (or an admin of all their sites) can change this"})
+            return self.send(403, {"error": f"You cannot manage {target['username']}. Ask a {admin_role} for help."})
 
         def body(self, limit=100000):
             n = int(self.headers.get("Content-Length") or 0)
@@ -527,10 +629,20 @@ def main():
                         return self.send(200, f.read_bytes(), ctype)
                     return self.send(404, {"error": "not found"})
                 user = self.user()
+                if standalone and installed.exists() and not initial.exists():
+                    if path == "/api/guest-settings" and user and not self.blocked(user) and db.is_global(user["id"]):
+                        return self.send(200, {"network": guest.network(db)})
+                    if path in ("/guest", "/api/guest", "/") and guest.allowed(db, self.client_address[0], self.headers):
+                        if path == "/api/guest":
+                            return self.send(200, guest.summary(pollers["local"].units))
+                        if path == "/guest":
+                            return self.send(200, self.page("guest.html"), "text/html; charset=utf-8")
+                        if not user:
+                            return self.redirect("/guest")
                 if not user:
                     if path.startswith("/api/"):
                         return self.send(401, {"error": "login required"})
-                    return self.redirect("/login")
+                    return self.redirect("/login?admin=1" if standalone and path == "/admin" else "/login")
                 if standalone and initial.exists():
                     if path.startswith("/api/"):
                         return self.send(403, {"error": "Change the installation password first."})
@@ -542,7 +654,7 @@ def main():
                 if self.blocked(user) and path not in ("/api/me", "/api/me/sessions"):
                     if path.startswith("/api/"):
                         return self.send(403, {"error": "set up two-factor sign-in first (Account page)"})
-                    return self.redirect("/account")
+                    return self.redirect("/account?admin=1" if standalone and path == "/admin" else "/account")
                 if standalone and path == "/setup" and installed.exists():
                     if links.recovery.resume_setup and db.is_global(user["id"]):
                         active = mailer.load(DATA) or pushover.load(DATA) or channels.hook(DATA)
@@ -555,8 +667,6 @@ def main():
                         return self.redirect("/setup")
                     return self.send(200, (HERE / "setup.html").read_bytes(), "text/html; charset=utf-8")
                 if path == "/":
-                    if standalone and links.mode() == "managed" and db.is_global(user["id"]):
-                        return self.redirect("/admin")
                     return self.send(200, self.dash_page(), "text/html; charset=utf-8")
                 if path == "/admin":
                     if standalone and q.get("restored") in ("1", "quiet") and db.is_global(user["id"]):
@@ -568,14 +678,39 @@ def main():
                     return display_request(self, user)
                 if path == "/api/setup/identity":
                     return identity_request(self, user)
+                if path == "/api/setup/dynamic":
+                    if not standalone or not db.is_global(user["id"]):
+                        return self.send(403, {"error": "Pi admin required."})
+                    try:
+                        return self.send(200, provision.dynamic(points_path))
+                    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+                        return self.send(500, {"error": "Unable to read dynamic settings."})
                 if path == "/api/setup/points":
                     if not standalone or not db.is_global(user["id"]):
-                        return self.send(403, {"error": "Standalone administrator required."})
-                    if not installed.exists() or not points_path.is_file():
+                        return self.send(403, {"error": "Pi admin required."})
+                    kind, units = provision.point_source(points_path)
+                    if not kind:
                         return self.send(404, {"error": "Shutdown groups are unavailable."})
                     try:
-                        points = provision.points(points_path)
-                    except (OSError, ValueError, RecursionError):
+                        if kind == "load_based":
+                            cfg = json.loads(installed.read_text(encoding="utf8"))
+                            expected = {u["id"]: u["thresholds"] for u in cfg["units"] if u.get("calibrated")}
+                            points = load_based_points(units, pollers["local"], expected)
+                        else:
+                            points = provision.points(points_path)
+                        if points.get("mode") == "dynamic":
+                            cfg = json.loads(installed.read_text(encoding="utf8"))
+                            units = [(u["id"], u["name"]) for u in cfg["units"]]
+                            template = dict(capacity_wh=points["capacity_wh"], configured=False,
+                                            reserve_wh=None, full_load_w=None, margin_pct=points["margin_pct"],
+                                            groups=[dict(name=g["name"], label=g["label"], wh=None, shutdown_min=None)
+                                                    for g in points["groups"]])
+                            thresholds = provision.practice.stored_thresholds(
+                                cfg["thresholds"]["groups"], points["capacity_wh"], points,
+                                cells=all(u["rs485"]["enabled"] for u in cfg["units"]))
+                            expected = {uid: thresholds for uid, _ in units}
+                            points = dict(load_based_points(units, pollers["local"], expected), fixed_template=template)
+                    except (OSError, ValueError, KeyError, TypeError, AttributeError, provision.Invalid, RecursionError):
                         return self.send(500, {"error": "Unable to read shutdown points."})
                     return self.send(200, points)
                 if path == "/api/me":
@@ -584,7 +719,7 @@ def main():
                                            "is_admin": "admin" in roles.values(), "global_admin": db.is_global(user["id"]),
                                            "unit_config": bool(identities and db.is_global(user["id"]) and installed.exists()),
                                            "unit_inventory": not standalone and "admin" in roles.values(),
-                                           "nut_points": standalone and db.is_global(user["id"]) and installed.exists() and points_path.is_file(),
+                                           "nut_points": standalone and db.is_global(user["id"]) and bool(provision.point_source(points_path)[0]),
                                            "twofa": bool(user["totp_secret"]), "twofa_required": needs_2fa(db, user),
                                            "setup_2fa": self.blocked(user), "recovery_left": db.recovery_left(user["id"]),
                                            "sites": {k: v["name"] for k, v in sites.items()},
@@ -664,7 +799,7 @@ def main():
                                 x["other_sites"] = len(own - mine)
                             x.pop("stored_roles", None)
                             out.append(x)
-                    return self.send(200, {"users": out, "me_global": glob,
+                    return self.send(200, {"users": out, "me_global": glob, "local_pi": standalone,
                                            "sites": [{"id": k, "name": v["name"]} for k, v in sites.items() if k in mine]})
                 m = re.fullmatch(r"/api/sites/([\w-]+)(?:/units/(\w+))?/v1/(charge-events|\w+(?:\.png)?)", path)
                 if m:
@@ -817,7 +952,7 @@ def main():
         def notifications(self, user, change=False):
             # Applies to this dashboard only. No status or configuration calls to a monitored Pi.
             if not db.is_global(user["id"]):
-                return self.send(403, {"error": "Global administrator required."})
+                return self.send(403, {"error": f"{admin_role} required."})
             paths = {"email": mailer.path(DATA), "pushover": pushover.path(DATA), "webhook": DATA / "webhook.json"}
             try:
                 b = self.body() if change else {}
@@ -842,9 +977,7 @@ def main():
                             old = channels.read(paths[channel])
                             new = channels.updated(channel, b, old)
                             if new != old:
-                                if channel == "pushover" and db.q(
-                                        "SELECT 1 FROM incidents WHERE receipt IS NOT NULL AND ended_t IS NULL "
-                                        "AND acked_t IS NULL LIMIT 1", one=True):
+                                if channel == "pushover" and db.pushover_in_use(time.time()):
                                     return self.send(409, {"error": "Acknowledge active Pushover alerts before changing delivery."})
                                 channels.write(paths[channel], new)
                                 engine.last_ok.pop(channel, None)
@@ -858,8 +991,21 @@ def main():
                                     pushover.reset_delivery_group()
                                     engine.next_quota_check = 0
                                 db.audit(user["username"], "notification_changed", None, {"channel": channel}, self.ip())
-                        elif action == "test":
+                        elif action in ("test", "test_fallback"):
+                            fallback = action == "test_fallback"
                             to = channels.field(b, "to") or email
+                            if fallback:
+                                # A normal-priority delivery check. Never create an incident or
+                                # force a handoff, and never expand a test to a mailing list.
+                                if not standalone or channel not in ("email", "pushover"):
+                                    return self.send(400, {"error": "Use a Hybrid Pi with email or Pushover."})
+                                with db.lock:
+                                    row = db.hybrid_recipients()
+                                    people = db.recipients("local")
+                                    if (not row or engine.delegated() or db.mute("local") or
+                                            len(people) != 1 or json.loads(row[1]) != [people[0][1]] or
+                                            people[0][1].casefold() != channels.field(b, "to").casefold()):
+                                        return self.send(409, {"error": "Check fallback status and the synced recipient."})
                             if channel == "email":
                                 channels.require(mailer.load(DATA), "Set up email before testing.")
                                 channels.require(valid_email(to), "Enter a test recipient email address.")
@@ -871,16 +1017,17 @@ def main():
                             if time.time() - tests.get(key, 0) < 20:
                                 return self.send(429, {"error": "Wait 20 seconds between tests of this channel."})
                             tests[key] = time.time()
-                            title = "Pecron NUT test"
+                            title = "Pecron NUT fallback test" if fallback else "Pecron NUT test"
                             text = "Test notification from this dashboard. No power event occurred."
                             if channel == "email":
                                 ok = engine.email(None, title, text + engine.link_lines(None, "Dashboard"),
-                                                  to=[(user["username"], to)])
+                                                  to=people if fallback else [(user["username"], to)])
                             elif channel == "pushover":
                                 ok = engine.push(None, title, text) is not False
                             else:
                                 ok = engine.webhook(None, "test", title, text)
-                            db.audit(user["username"], "alert_test", None, {"channel": channel, "ok": bool(ok)}, self.ip())
+                            db.audit(user["username"], "alert_test", None, {"channel": channel, "ok": bool(ok),
+                                                                         "fallback": fallback}, self.ip())
                             if not ok:
                                 return self.send(502, {"error": "Test failed. Check saved settings and delivery status."})
                         else:
@@ -889,6 +1036,8 @@ def main():
                     result = {k: channels.public_view(k, channels.read(path), active[k], engine)
                               for k, path in paths.items()}
                     result.update(standalone=standalone, recipient=email, links=engine.link_settings(),
+                                  alerts_delegated=engine.delegated(),
+                                  hybrid_recipients=bool(standalone and db.hybrid_recipients()),
                                   email_required=bool(active["email"]),
                                   recipients=len({a.lower() for sid in sites for _, a in db.recipients(sid)}))
             except channels.Invalid as e:
@@ -942,6 +1091,8 @@ def main():
                 st["unit"] = dict(st.get("unit") or {}, id=u.id, pair=u.meta.get("pair"), paired_with=u.meta.get("paired_with") or [])
                 st["dash"] = {"reachable": u.reachable, "age_s": round(time.time() - u.status_t, 1),
                               "error": u.error, "last_sync": u.last_sync, "role": self.role(user, sid), "node": u.node.url}
+                if not standalone:
+                    st["dash"].update(fleet.admin_link(u, st["dash"]["role"], time.time()))
                 return self.send(200, st)
             if what == "battery":
                 return self.send(*db.battery.read(q, key))
@@ -1003,7 +1154,8 @@ def main():
                     if standalone:
                         return self.send(404, {"error": "Unavailable."})
                     try:
-                        response = links.receive(self.body(fleet.MAX_REPORT))
+                        # Use the TCP peer, never a forwarded header or a URL supplied by the Pi.
+                        response = links.receive(self.body(fleet.MAX_REPORT), report_ip=self.client_address[0])
                     except Exception:
                         return self.send(403, {"error": "Report rejected."})
                     return self.send(200, response)
@@ -1054,9 +1206,19 @@ def main():
                 if self.blocked(user) and path not in ("/api/logout", "/api/me/password", "/api/me/2fa/start",
                                                        "/api/me/2fa/confirm", "/api/me/email") and not path.startswith("/api/me/sessions"):
                     return self.send(403, {"error": "set up two-factor sign-in first (Account page)"})
+                if path == "/api/guest-settings":
+                    if not standalone or not installed.exists() or not db.is_global(user["id"]):
+                        return self.send(403, {"error": "Pi admin required."})
+                    try:
+                        net = guest.validate(self.body().get("network"))
+                    except (ValueError, AttributeError):
+                        return self.send(400, {"error": "Use a private IPv4 network in CIDR notation."})
+                    db.x("INSERT OR REPLACE INTO meta(k,v) VALUES('guest_network',?)", (net,))
+                    db.audit(user["username"], "guest_access_changed", "local", {"enabled": bool(net)}, self.ip())
+                    return self.send(200, {"network": net, "ok": True})
                 if path == "/api/fleet":
                     if not db.is_global(user["id"]):
-                        return self.send(403, {"error": "Global administrator required."})
+                        return self.send(403, {"error": f"{admin_role} required."})
                     try:
                         # Only an authenticated global admin on an unconfigured
                         # Pi can submit a large replacement archive.
@@ -1072,7 +1234,7 @@ def main():
                                     return self.send(503, recovery_message)
                                 restored()
                         else:
-                            result = links.admin(b, self.sess["th"], lookups)
+                            result = links.admin(b, self.sess["th"], lookups, actor=user["id"])
                     except fleet.Invalid as e:
                         return self.send(400, {"error": str(e)})
                     except Exception:
@@ -1086,7 +1248,7 @@ def main():
                     return display_request(self, user, change=True)
                 if path == "/api/setup/ble-map":
                     if not identities or not db.is_global(user["id"]):
-                        return self.send(403, {"error": "Standalone administrator required."})
+                        return self.send(403, {"error": "Pi admin required."})
                     if not installed.exists():
                         return self.send(409, {"error": "Complete setup first."})
                     try:
@@ -1099,28 +1261,108 @@ def main():
                     return self.send(200, {"ok": True})
                 if path == "/api/setup/identity":
                     return identity_request(self, user, change=True)
-                if path in ("/api/setup/rs485", "/api/setup/retire"):
+                if path == "/api/setup/nut-password":
                     if not identities or not db.is_global(user["id"]):
-                        return self.send(403, {"error": "Standalone administrator required."})
+                        return self.send(403, {"error": "Pi admin required."})
+                    if not installed.exists():
+                        return self.send(409, {"error": "Complete setup first."})
+                    try:
+                        body = self.body(4096)
+                    except (ValueError, TypeError, RecursionError):
+                        return self.send(400, {"error": "Invalid password request."})
+                    if (not isinstance(body, dict) or set(body) != {"admin_password", "password", "acknowledge"}
+                            or body["acknowledge"] is not True or not isinstance(body["admin_password"], str)):
+                        return self.send(400, {"error": "Confirm the monitor password reset."})
+                    if not nut_reset_lock.acquire(blocking=False):
+                        return self.send(409, {"error": "Another password reset is in progress."})
+                    try:
+                        uid = user["id"]
+                        delay = nut_reset_fails.wait_s(uid)
+                        if delay is None:
+                            return self.send(429, {"error": "Too many failed attempts. Try again in five minutes."})
+                        time.sleep(delay)
+                        # The session, permissions or password may have changed during backoff.
+                        user = self.user()
+                        if not user or user["id"] != uid:
+                            return self.send(401, {"error": "Sign in again."})
+                        if self.blocked(user) or not db.is_global(uid):
+                            return self.send(403, {"error": "Pi admin required."})
+                        if not check_pw(body["admin_password"], user["pw"]):
+                            nut_reset_fails.add(uid)
+                            db.audit(user["username"], "nut_password_reset_denied", "local", ip=self.ip())
+                            return self.send(403, {"error": "Current admin password is wrong."})
+                        nut_reset_fails.clear(uid)
+                        if body["password"] == body["admin_password"]:
+                            return self.send(400, {"error": "Choose a different password from your admin password."})
+                        identities.reset_monitor(body["password"])
+                        db.audit(user["username"], "nut_password_reset", "local", ip=self.ip())
+                    except provision.Invalid as exc:
+                        return self.send(400, {"error": str(exc)})
+                    except Exception:
+                        return self.send(503, {"error": "Reset could not be confirmed. Check monitoring before retrying."})
+                    finally:
+                        nut_reset_lock.release()
+                    return self.send(200, {"ok": True})
+                if path in ("/api/setup/rs485", "/api/setup/retire", "/api/setup/ratings", "/api/setup/calibration"):
+                    if not identities or not db.is_global(user["id"]):
+                        return self.send(403, {"error": "Pi admin required."})
                     if not installed.exists():
                         return self.send(409, {"error": "Complete setup first."})
                     retire = path == "/api/setup/retire"
+                    ratings = path == "/api/setup/ratings"
                     try:
                         body = self.body()
-                        result = identities.manage(self.sess["th"], body, retire=retire)
+                        if path == "/api/setup/calibration":
+                            result = identities.calibration(body)
+                            if body["action"] != "status":
+                                db.audit(user["username"], "calibration_" + body["action"], "local",
+                                         {"unit": body["id"]}, ip=self.ip())
+                            return self.send(200, result)
+                        result = identities.manage(self.sess["th"], body, retire=retire, ratings=ratings)
                     except provision.Invalid as e:
                         return self.send(400, {"error": str(e)})
                     except (OSError, ValueError, TypeError, KeyError, RecursionError):
                         return self.send(503, {"error": "Check that monitoring is running. Refresh before retrying."})
-                    if retire or body.get("action") == "apply":
+                    if ratings:
+                        db.audit(user["username"], "pack_ratings_saved", "local", {"unit": body["id"]}, ip=self.ip())
+                    elif retire or body.get("action") == "apply":
                         db.audit(user["username"], "nut_id_retired" if retire else "rs485_changed",
                                  "local", {"unit": body["id"], "nut_id": body["nut_id"]} if retire
                                  else {"unit": body["id"], "enabled": bool(body["port"])}, ip=self.ip())
                     return self.send(200, result)
+                if path == "/api/setup/dynamic":
+                    if not standalone or not db.is_global(user["id"]):
+                        return self.send(403, {"error": "Pi admin required."})
+                    try:
+                        body = self.body()
+                        preview = provision.dynamic(points_path, body)
+                        if body["action"] == "preview":
+                            return self.send(200, preview)
+                        if body.get("ack") is not True:
+                            return self.send(400, {"error": "Confirm your review before saving."})
+                    except provision.practice.Changed as e:
+                        return self.send(409, {"error": str(e)})
+                    except provision.Invalid as e:
+                        return self.send(400, {"error": str(e)})
+                    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+                        return self.send(400, {"error": "Check the dynamic shutdown settings."})
+                    try:
+                        provision.save_plan(identities, body["id"], body["revision"], body["values"])
+                    except provision.practice.Changed as e:
+                        return self.send(409, {"error": str(e)})
+                    except provision.Invalid as e:
+                        return self.send(400, {"error": str(e)})
+                    except (OSError, ValueError, TypeError, RecursionError):
+                        return self.send(503, {"error": "Unable to confirm the save. Reload before retrying."})
+                    db.audit(user["username"], "dynamic_points_saved", ip=self.ip())
+                    return self.send(200, {"ok": True})
                 if path == "/api/setup/points":
                     if not standalone or not db.is_global(user["id"]):
-                        return self.send(403, {"error": "Standalone administrator required."})
-                    if not installed.exists() or not points_path.is_file():
+                        return self.send(403, {"error": "Pi admin required."})
+                    kind, _ = provision.point_source(points_path)
+                    if kind == "load_based":
+                        return self.send(403, {"error": "Load-based shutdown points are read-only."})
+                    if not kind:
                         return self.send(404, {"error": "Shutdown groups are unavailable."})
                     try:
                         values = self.body()
@@ -1128,18 +1370,29 @@ def main():
                         return self.send(400, {"error": "Invalid shutdown points request."})
                     if not isinstance(values, dict):
                         return self.send(400, {"error": "Enter the shutdown points."})
+                    switching = "dynamic_revision" in values
                     try:
-                        saved = provision.points(points_path, values)
+                        if switching:
+                            if values.get("ack") is not True:
+                                raise provision.Invalid("Confirm your review before saving.")
+                            provision.save_plan(identities, "*", values.pop("dynamic_revision"), values, fixed=True)
+                            saved = provision.points(points_path)
+                        else:
+                            saved = provision.points(points_path, values)
+                    except provision.practice.Changed as e:
+                        return self.send(409, {"error": str(e)})
                     except provision.Invalid as e:
                         return self.send(400, {"error": str(e)})
                     except (OSError, ValueError, TypeError, KeyError, RecursionError):
+                        if switching:
+                            return self.send(503, {"error": "Unable to confirm the save. Reload before retrying."})
                         return self.send(500, {"error": "Unable to save shutdown points."})
                     db.audit(user["username"], "shutdown_points_saved", ip=self.ip())
                     return self.send(200, saved)
                 if path in ("/api/setup/install", "/api/setup/devices", "/api/setup/scan", "/api/setup/adapters",
                             "/api/setup/verify"):
                     if not standalone or not db.is_global(user["id"]):
-                        return self.send(403, {"error": "Standalone administrator required."})
+                        return self.send(403, {"error": "Pi admin required."})
                     if not pending_setup or installed.exists():
                         return self.send(409, {"error": "Setup is already complete."})
                     try:
@@ -1210,16 +1463,30 @@ def main():
                 m = re.fullmatch(r"/api/notify/([\w-]+)(/test)?", path)
                 if m:
                     return self.notify_post(user, m.group(1), bool(m.group(2)))
+                m = re.fullmatch(r"/api/protection/([\w-]+)", path)
+                if m:
+                    sid = m.group(1)
+                    if sid not in self.admin_sites(user):
+                        return self.send(403, {"error": "Site administrator required."})
+                    b = self.body()
+                    act = b.get("action")
+                    unit = pollers[sid].unit(b.get("unit")) if b.get("unit") else None
+                    if not unit or act not in ("arm", "disarm", "practice", "points") or b.get("confirmed") is not True:
+                        return self.send(400, {"error": "Confirm the unit and action."})
+                    req = dict(action=act, confirmed=True, revision=b.get("revision"))
+                    if act == "points":
+                        req["values"] = b.get("values")
+                    return self.manage_unit(user, sid, unit, req)
                 m = re.fullmatch(r"/api/sites/([\w-]+)/ac(/code)?", path)
                 if m:
-                    if standalone:
-                        return self.send(403, {"error": "Monitoring only. Power commands are disabled."})
+                    if standalone and not any((u.status or {}).get("protection") for u in pollers["local"].units):
+                        return self.send(403, {"error": "Local management is unavailable."})
                     return self.ac_post(user, m.group(1), bool(m.group(2)))
                 m = re.fullmatch(r"/api/sites/([\w-]+)/trust-cert", path)
                 if m:
                     sid = m.group(1)
                     if sid not in sites or not db.is_global(user["id"]):
-                        return self.send(403, {"error": "global admins only"})
+                        return self.send(403, {"error": f"{admin_role} required."})
                     b = self.body()
                     hp = str(b.get("node", ""))
                     if hp not in [nodehttp.hostport(n.url) for n in pollers[sid].nodes]:
@@ -1274,6 +1541,35 @@ def main():
                 if lookups and path.startswith(("/api/me/", "/api/users/", "/api/setup/", "/api/logout")):
                     lookups.prune(db)
 
+        def manage_unit(self, user, sid, unit, req):
+            req = dict(req, role=self.role(user, sid), by=user["username"])
+            if not dispatch.authorized(req["role"], req):
+                return self.send(403, {"error": "Insufficient permissions."})
+            detail = dict(unit=unit.id, action=req["action"])
+            db.audit(user["username"], "management_request", sid, detail, self.ip())
+            try:
+                if standalone:
+                    response = execute_local(dict(req, id=unit.id, expires=time.time()+12))
+                elif getattr(unit.node, "paired", False) is True:
+                    peer = links.get(unit.node.url.split(":", 1)[1])
+                    ident = next((u["id"] for u in peer["units"] if u["central"] == unit.id), None)
+                    if not ident or peer["site"] != sid:
+                        raise dispatch.Unavailable("Unit mapping changed.")
+                    def still_allowed():
+                        current = db.session_user(self.token(), cfg["session_idle_min"]*60, cfg["session_max_days"]*86400)
+                        return (current and current["id"] == user["id"] and not self.blocked(current)
+                                and self.role(current, sid) == req["role"])
+                    response = links.dispatch.submit(peer, dict(req, id=ident), still_allowed)
+                    if response.get("job") is not None:
+                        response = dict(response, job=fleet.central_job(response["job"], ident, unit.id))
+                else:
+                    raise dispatch.Unavailable("This connection needs Hybrid pairing.")
+            except (dispatch.Unavailable, fleet.Invalid) as exc:
+                response = {"error": str(exc)}
+            accepted = response.get("ok") is True
+            db.audit(user["username"], "management_result", sid, dict(detail, accepted=accepted), self.ip())
+            return self.send(200 if accepted else 409, response)
+
         def ac_post(self, user, sid, code_only):
             """AC power cycle / Turn on / Cycle now (user, 2026-12-16): operators and admins of the site, a typed-back
             number for cycle and turn on, sent to the unit's Pi signed with its control key, audited."""
@@ -1283,19 +1579,24 @@ def main():
             act = b.get("action")
             if code_only and act != "force_cycle":
                 c = f"{secrets.randbelow(9000) + 1000}"
-                codes[(user["id"], sid)] = (c, time.time() + 600)
+                if act not in ("cycle", "on", "off", "skip_hosts") or not isinstance(b.get("units"), list) or not b["units"]:
+                    return self.send(400, {"error": "Choose an action and unit first."})
+                codes[(user["id"], sid)] = (c, time.time() + 120, act, b["units"], self.sess["id"])
                 return self.send(200, {"code": c})
             if act in ("skip_hosts", "cancel_skip"):
                 return self.skip_post(user, sid, act, b)
-            if act not in ("cycle", "on", "cycle_now", "force_cycle"):
+            if act not in ("cycle", "off", "on", "cycle_now", "force_cycle"):
                 return self.send(400, {"error": "unknown action"})
             p = pollers[sid]
             uids = [str(x) for x in (b.get("units") or [])][:8]
             us = [p.unit(x) for x in uids]
             if not us or None in us:
                 return self.send(400, {"error": "unknown unit"})
-            if any(getattr(u.node, "paired", False) is True for u in us):
-                return self.send(403, {"error": "Read-only connection."})
+            managed = standalone or any(getattr(u.node, "paired", False) is True for u in us)
+            if managed and len(us) != 1:
+                return self.send(400, {"error": "Select one unit."})
+            if act == "off" and not managed:
+                return self.send(403, {"error": "Update the Pi and pair it for this action."})
             node = us[0].node
             if any(u.node is not node for u in us):
                 return self.send(400, {"error": "units on different Pis can't be switched together"})
@@ -1309,23 +1610,30 @@ def main():
                 if code_only:
                     return self.send(200, {"code": code})
             elif act != "cycle_now":
-                want = codes.get((user["id"], sid))
-                if not want or time.time() > want[1] or str(b.get("code", "")).strip() != want[0]:
+                want = codes.pop((user["id"], sid), None)
+                if (not want or time.time() > want[1] or str(b.get("code", "")).strip() != want[0]
+                        or want[2:] != (act, uids, self.sess["id"])):
                     return self.send(400, {"error": "the number doesn't match; close the dialog and try again"})
-                codes.pop((user["id"], sid), None)
             req = {"action": act, "units": [u.id for u in us], "by": user["username"]}
             if act in ("cycle_now", "force_cycle"):
                 if not b.get("job"):   # Astra Pass 2 H11: the button must name its job
                     return self.send(400, {"error": "reload the page: Cycle now must name the power action"})
                 req["job"] = str(b["job"])[:32]   # the job the button was shown for (a stale banner can't skip a newer wait)
             if act == "cycle":
-                req.update(mode=b.get("mode") if b.get("mode") in ("hard", "graceful") else "hard")
+                if b.get("mode") not in ("hard", "graceful"):
+                    return self.send(400, {"error": "Choose graceful or hard cycle."})
+                if b["mode"] == "hard" and sid not in self.admin_sites(user):
+                    return self.send(403, {"error": "Administrator required for hard cycle."})
+                req.update(mode=b["mode"])
                 try:
                     req["off_s"] = int(b.get("off_s", 15))
                 except (TypeError, ValueError):
                     return self.send(400, {"error": "off time must be a whole number of seconds"})
                 if not 15 <= req["off_s"] <= 300:
                     return self.send(400, {"error": "off time must be 15 to 300 s"})
+            if managed:
+                req.pop("units")
+                return self.manage_unit(user, sid, us[0], req)
             detail = {k: v for k, v in req.items() if k != "by"}
             try:
                 job = control.send(DATA, node.url, req)
@@ -1349,13 +1657,13 @@ def main():
             u = p.unit(str((b.get("units") or [""])[0]))
             if not u:
                 return self.send(400, {"error": "unknown unit"})
-            if getattr(u.node, "paired", False) is True:
-                return self.send(403, {"error": "Read-only connection."})
+            if standalone or getattr(u.node, "paired", False) is True or (u.status or {}).get("protection"):
+                return self.send(403, {"error": "This connection does not support bypass."})
             if act == "skip_hosts":
-                want = codes.get((user["id"], sid))
-                if not want or time.time() > want[1] or str(b.get("code", "")).strip() != want[0]:
+                want = codes.pop((user["id"], sid), None)
+                if (not want or time.time() > want[1] or str(b.get("code", "")).strip() != want[0]
+                        or want[2:] != (act, [u.id], self.sess["id"])):
                     return self.send(400, {"error": "the number doesn't match; close the dialog and try again"})
-                codes.pop((user["id"], sid), None)
             try:
                 r = control.send(DATA, u.node.url, {"action": act, "units": [u.id], "by": user["username"]})
             except control.ControlError as e:
@@ -1519,7 +1827,7 @@ def main():
             if any(r not in ROLES + ("none",) for r in roles.values()):
                 return self.send(400, {"error": "unknown role"})
             if "global_admin" in b and not glob:
-                return self.send(403, {"error": "only a global admin can change the global admin flag"})
+                return self.send(403, {"error": f"Only a {admin_role} can grant or remove this role."})
             if b.get("password") and (not isinstance(b["password"], str) or len(b["password"]) < password_min):
                 return self.send(400, {"error": f"password must be at least {password_min} characters"})
             if "email" in b:
@@ -1557,7 +1865,7 @@ def main():
                 return self.send(404, {"error": "no such user"})
             if b.get("delete"):   # GLOBAL admins only, disabled users only, confirmed by typing the username
                 if not glob:
-                    return self.send(403, {"error": "only a global admin can delete users"})
+                    return self.send(403, {"error": f"Only a {admin_role} can delete users."})
                 if not target["disabled"]:
                     return self.send(400, {"error": "disable the user first"})
                 if uid == user["id"]:
@@ -1576,9 +1884,9 @@ def main():
             others_global = db.q("SELECT 1 FROM users WHERE global_admin=1 AND disabled=0 AND pw!='!' AND id!=? LIMIT 1",
                                  (uid,), one=True)
             if roles and tglob:
-                return self.send(400, {"error": f"{target['username']} is a global admin (admin on every site); remove the global flag first"})
+                return self.send(400, {"error": f"{target['username']} has the {admin_role} role. Remove it before changing site access."})
             if al and tglob and not glob:
-                return self.send(403, {"error": "only a global admin can change a global admin's alert emails"})
+                return self.send(403, {"error": f"Only a {admin_role} can change a {admin_role}'s alert emails."})
             troles = db.roles(uid)
             if any(s not in troles and s not in roles for s in al):
                 return self.send(400, {"error": "give the user a role on that site first"})
@@ -1587,9 +1895,9 @@ def main():
             if account and not self.can_manage(user, uid):
                 return self.no_manage(target)
             if "global_admin" in b and not b["global_admin"] and tglob and not others_global:
-                return self.send(400, {"error": "this is the last global admin"})
+                return self.send(400, {"error": f"This is the last {admin_role}."})
             if b.get("disabled") and tglob and not others_global:
-                return self.send(400, {"error": "this is the last global admin"})
+                return self.send(400, {"error": f"This is the last {admin_role}."})
             if "disabled" in b and uid == user["id"]:
                 return self.send(400, {"error": "you cannot disable yourself"})
             for s, r in roles.items():

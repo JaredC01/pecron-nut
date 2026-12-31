@@ -51,7 +51,7 @@ def nut_settings(settings):
                 "Enter one private IPv4 network in CIDR format or leave it blank.")
         allow.append(str(net))
     password = settings.get("password", "")
-    require(re.fullmatch(r"[!-~]{16,128}", password) and not set(password).intersection("\"'\\#"),
+    require(unit_identity.valid_monitor_password(password),
             "Use a monitor password of 16–128 printable characters without spaces, quotes, # or backslashes.")
     return {"enabled": True, "host": "0.0.0.0" if network else "127.0.0.1", "allow": allow}, {"monitor": password}
 
@@ -110,12 +110,16 @@ def cloud_devices(settings):
     return token, region, devices
 
 
-def product_switches(token, region, product):
+def product_switches(token, region, product, writable=None):
     """Cloud property metadata is optional. Credentials and write maps never leave this call."""
     try:
         import cloud_api
         if isinstance(product, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", product):
-            return ble_switches.product_ids(cloud_api.get_product_tsl(token, region, product))
+            properties = cloud_api.get_product_tsl(token, region, product)
+            ids = ble_switches.product_ids(properties)
+            if writable is not None and properties[ble_switches.AC].get("access") in ("RW", "WR"):
+                writable[product] = ble_switches.revision(ids)
+            return ids
     except Exception:
         pass    # setup can still use generic fields, a refresh must preserve the old map
     return None
@@ -147,14 +151,22 @@ def refresh_switches(installed, body):
         _, private, _ = device_choices(devices)
         matches = [d for d in private if d["device_key"].upper() == key]
         require(len(matches) == 1, "This account must list the selected unit exactly once.")
-        ids = product_switches(token, region, matches[0]["product_key"])
+        writable = {}
+        product = matches[0]["product_key"]
+        ids = product_switches(token, region, product, writable)
         require(ids, "Pecron did not supply a usable switch map. The current settings are unchanged.")
-        with _lock:
+        with _lock, practice.editing(installed.parent):
+            require(not any(installed.parent.glob("*.protected")), "Disarm protection before refreshing the map.")
             require(device_key() == key, "Unit changed. Refresh the page and try again.")
             with tempfile.TemporaryDirectory(dir=installed.parent) as tmp:
                 new = Path(tmp) / "switches.json"
                 write_private(new, ids)
+                proof = path.with_suffix(".ac-map")
+                proof.unlink(missing_ok=True)
                 os.replace(new, path.with_suffix(".switches.json"))
+                if product in writable:
+                    write_private(new, writable[product])
+                    os.replace(new, proof)
     finally:
         _refresh_lock.release()
 
@@ -475,7 +487,7 @@ def enroll(settings, requested, cloud=None, verified=None):
         selected[key] = (d, address)
     require(len({address for d, address in selected.values()}) == len(selected),
             "Each unit needs its own Bluetooth address.")
-    result, maps = {}, {}
+    result, maps, writable = {}, {}, {}
     for key, (d, address) in selected.items():
         checked = (verified or {}).get(key)
         if method == "cloud" and checked and checked["ble_address"] == address:
@@ -498,9 +510,11 @@ def enroll(settings, requested, cloud=None, verified=None):
         if method == "cloud":
             product = d["product_key"]
             if product not in maps:
-                maps[product] = ((checked or {}).get("switch_ids") or product_switches(token, region, product))
+                maps[product] = product_switches(token, region, product, writable) or (checked or {}).get("switch_ids")
             if maps[product]:
                 result[key]["switch_ids"] = maps[product]
+                if product in writable:
+                    result[key]["write_map_revision"] = writable[product]
     return result
 
 
@@ -550,7 +564,8 @@ class Identities:
                 else:
                     require(body.get("acknowledge") is True and self.reviews.get(session, (None,))[0] == ticket,
                             "Review and confirm these changes again.")
-                    with tempfile.TemporaryDirectory(dir=self.path.parent) as tmp:
+                    with practice.editing(self.path.parent), tempfile.TemporaryDirectory(dir=self.path.parent) as tmp:
+                        require(not any(self.installed.parent.glob("*.protected")), "Disarm protection before editing IDs.")
                         new = Path(tmp) / "identity.json"
                         write_private(new, obj)
                         os.replace(new, self.path)
@@ -564,23 +579,73 @@ class Identities:
                                  model=unit["model"], capacity_wh=unit["ble"]["capacity_wh"],
                                  nut_ids=[f"{row['short_code']}-{g['name']}" for g in groups],
                                  legacy_nut_ids=unit_identity.legacy_ids(cfg, unit, row)))
+                if unit.get("calibrated"):
+                    rows[-1]["calibration"] = practice.calibration(unit, cfg)
+                if unit.get("measured"):
+                    rows[-1]["measured"] = practice.measured(unit["measured"])
+                    rows[-1]["measurement_revision"] = unit_identity.revision([unit["id"], unit["measured"]])
                 if connections:
                     rows[-1]["rs485"] = {"port": unit["rs485"]["port"],
                                          "generation": unit["rs485"].get("generation")}
+                    if unit.get("calibrated") or unit.get("measured"):
+                        continue
+                    saved = unit_identity.saved_ratings(unit)
+                    if saved:
+                        rows[-1]["rs485"]["saved_ratings"] = saved
+                    if unit["rs485"]["port"]:
+                        rows[-1]["rs485"]["ratings"] = dict(
+                            saved=saved, revision=unit_identity.rating_revision(unit["id"], unit["rs485"], saved))
             return dict(revision=revision, location=obj["location"], units=rows)
 
-    def manage(self, session, body, *, retire=False):
+    def calibration(self, body):
+        require(isinstance(body, dict), "Check the calibration request.")
+        action = body.get("action")
+        extra = {"start": {"acknowledge", "mode"}, "status": set(), "save": {"token", "acknowledge"},
+                 "cancel": {"token"}, "clear": {"revision", "acknowledge"}}
+        require(isinstance(action, str) and action in extra and set(body) == {"id", "action"} | extra[action],
+                "Check the calibration request.")
+        with _lock:
+            cfg, _ = self._read()
+            require(any(u["id"] == body["id"] and u["rs485"]["enabled"] for u in cfg["units"]),
+                    "Select a unit with an RS485 adapter.")
+        return self._command(dict(body, action="calibration", operation=action))
+
+    def reset_monitor(self, password):
+        require(unit_identity.valid_monitor_password(password),
+                "Use 16–128 printable characters without spaces, quotes, # or backslashes.")
+        require(_lock.acquire(blocking=False), "Another configuration change is in progress.")
+        try:
+            cfg, _ = self._read()
+            require(cfg["nut"]["enabled"], "NUT is disabled.")
+            self._command(dict(action="reset_monitor", password=password))
+        finally:
+            _lock.release()
+
+    def manage(self, session, body, *, retire=False, ratings=False):
         """Only the local admin may use this bridge. Keep setup and recovery serialized."""
         require(isinstance(body, dict), "Invalid unit request.")
         require(_lock.acquire(blocking=False), "A configuration check is running. Try again shortly.")
         try:
             cfg, current = self._read()
             action = body.get("action")
-            if not retire and body == {"action": "list"}:
+            if not retire and not ratings and body == {"action": "list"}:
                 return {"adapters": _adapters()}
             uid = body.get("id")
             unit = next((u for u in cfg["units"] if u["id"] == uid), None)
             require(unit, "Select a configured unit.")
+            if (unit.get("calibrated") or unit.get("measured")) and not retire:
+                require(not ratings and body.get("port"), "Keep RS485 and the measured pack capacities for this unit.")
+            if ratings:
+                saved = unit_identity.saved_ratings(unit)
+                require(set(body) == {"id", "pack_ah", "revision", "acknowledge"}
+                        and body["acknowledge"] is True and unit["rs485"]["port"]
+                        and body["revision"] == unit_identity.rating_revision(uid, unit["rs485"], saved),
+                        "Refresh and confirm the pack ratings again.")
+                try:
+                    unit_identity.pack_settings(body["pack_ah"])
+                except ValueError as e:
+                    raise Invalid(str(e)) from None
+                return self._command(dict(body, action="ratings"))
             if retire:
                 require(set(body) == {"id", "nut_id", "revision", "acknowledge"}
                         and body["acknowledge"] is True and body["revision"] == unit_identity.revision(current),
@@ -606,7 +671,7 @@ class Identities:
                         "Choose a different adapter for each unit.")
                 adapter = next((a for a in _adapters() if a["port"] == port), None)
                 require(adapter, "The adapter is missing or has changed. Run Autofind again.")
-                ticket = (previous, port, adapter["socket"])
+                ticket = (previous, port, adapter["socket"], unit.get("charge"))
             if action == "apply":
                 require(body.get("acknowledge") is True and port != previous, "Confirm a new connection.")
                 require(not port or (tested and tested[0] == ticket and tested[1] > time.monotonic()),
@@ -626,10 +691,16 @@ class Identities:
             client.connect(str(self.installed.with_name("admin.sock")))
             client.sendall(json.dumps(request).encode() + b"\n")
             with client.makefile("rb") as stream:
-                response = json.loads(stream.readline(1024))
-        if not isinstance(response, dict):
+                response = json.loads(stream.readline(4096))
+        if not isinstance(response, dict) or response.get("unconfirmed"):
             raise ValueError
         if response.get("error"):
+            # An older monitor reports unexpected exceptions as ordinary errors.
+            if request.get("action") in ("reset_monitor", "dynamic_points", "fixed_points"):
+                if response.get("refused") is not True:
+                    raise ValueError
+                if response.get("changed") is True:
+                    raise practice.Changed(response["error"])
             raise Invalid(response["error"])
         if response.get("ok") is not True:
             raise ValueError
@@ -656,12 +727,60 @@ def sizing(values, wh):
                         "before_cut_min": values["network_min"] + 1}]}
 
 
+def _fixed_points(cfg):
+    return bool(cfg.get("practice_file")) and not any("thresholds" in u for u in cfg["units"])
+
+
+def point_source(path):
+    """Return (kind, unit IDs and names). An absent fixed file alone never implies a migration."""
+    try:
+        cfg = json.loads(path.with_name("node.yaml").read_text(encoding="utf-8"))
+        if cfg["nut"]["enabled"] and cfg["units"]:
+            if _fixed_points(cfg) and path.is_file():
+                return "fixed", []
+            if not cfg.get("practice_file") and any(u.get("thresholds") for u in cfg["units"]):
+                return "load_based", [(u["id"], u["name"]) for u in cfg["units"]]
+    except (OSError, KeyError, TypeError, ValueError, AttributeError, RecursionError):
+        pass
+    return None, []
+
+
+def dynamic(path, body=None):
+    """Read or preview locally. Only the running monitor can commit a mode change."""
+    with _lock:
+        cfg = json.loads(path.with_name("node.yaml").read_text(encoding="utf8"))
+        if body is None:
+            return dict(editors=practice.editors(cfg, path))
+        require(isinstance(body, dict) and body.get("action") in ("preview", "save"),
+                "Choose preview or save.")
+        try:
+            t, _ = practice.prepare_dynamic(cfg, path, body.get("id"), body.get("revision"), body.get("values"))
+        except practice.Changed:
+            raise
+        except ValueError as e:
+            raise Invalid(str(e)) from None
+        return dict(plan=practice.plan(t))
+
+
+def save_plan(identities, uid, revision, values, *, fixed=False):
+    require(identities and isinstance(revision, str) and len(revision) == 64, "Refresh the shutdown points.")
+    command = dict(action="fixed_points" if fixed else "dynamic_points", ack=True,
+                   id=uid, revision=revision, values=values, expires=time.time()+12)
+    require(len(json.dumps(command)) < 2048, "Check the shutdown fields.")
+    return identities._command(command)
+
+
 def points(path, values=None):
     """Only a practice plan can change here. Unit identity, NUT and control settings stay fixed."""
-    with _lock:
+    with _lock, practice.editing(path.parent):
+        cfg = json.loads(path.with_name("node.yaml").read_text(encoding="utf-8"))
+        require(_fixed_points(cfg), "Load-based shutdown points are read-only.")
         current = json.loads(path.read_text(encoding="utf-8"))
+        current["capacity_wh"] = min(practice.usable_wh(u) for u in cfg["units"])
         if values is None:
             return current
+        require(current.get("mode") != "dynamic", "Review the switch to fixed points on this Pi first.")
+        require(not any(path.parent.glob("*.protected")), "Disarm protection before editing shutdown points.")
         require(isinstance(values, dict) and values.get("ack") is True,
                 "Acknowledge the limitations of reported charge.")
         try:
@@ -677,13 +796,16 @@ def points(path, values=None):
 
 _display_worker = Path(__file__).resolve().parent.parent.parent / "node/epaper/standalone.py"
 _display_status = Path("/run/pecron-epaper/status.json")
+DISPLAY_LAYOUTS = ("current", "cells", "strips", "voltages")
 
 
-def _display_choice(enabled, rotate):
+def _display_choice(enabled, rotate, layout="current"):
     require(type(enabled) is bool and type(rotate) is int and rotate in (0, 180),
             "Choose the display and an orientation of 0 or 180 degrees.")
     require(not enabled or _display_worker.is_file(), "Display support is unavailable on this installation.")
-    return dict(enabled=enabled, rotate=rotate)
+    require(layout in DISPLAY_LAYOUTS, "Choose a supported e-paper layout.")
+    # The default retains the original on-disk and backup format.
+    return dict(enabled=enabled, rotate=rotate, **({"layout": layout} if layout != "current" else {}))
 
 
 def _panel_state(request, rotate):
@@ -731,7 +853,7 @@ def saved_display(folder):
         if path.is_file():
             saved = json.loads(path.read_text(encoding="utf-8"))
             require(isinstance(saved, dict) and saved.get("enabled") is enabled, "Invalid display settings.")
-            return _display_choice(enabled, saved.get("rotate"))
+            return _display_choice(enabled, saved.get("rotate"), saved.get("layout", "current"))
     return dict(enabled=False, rotate=0)
 
 
@@ -744,8 +866,10 @@ def display(installed, values=None):
                      and _display_worker.is_file())
         if values is not None:
             require(available, "Display support is unavailable on this installation.")
-            require(isinstance(values, dict) and set(values) == {"enabled", "rotate"}, "Invalid display settings.")
-            choice = _display_choice(values["enabled"], values["rotate"])
+            require(isinstance(values, dict) and set(values) in ({"enabled", "rotate"}, {"enabled", "rotate", "layout"}),
+                    "Invalid display settings.")
+            layout = values["layout"] if "layout" in values else saved_display(path.parent).get("layout", "current")
+            choice = _display_choice(values["enabled"], values["rotate"], layout)
             target = path if choice["enabled"] else path.with_name("display-off.json")
             with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
                 new = Path(tmp) / target.name
@@ -831,7 +955,7 @@ def install(data, body, lookups=None, session=None, *, recovery=None, preview=Fa
     dest = Path(data) / "configured"
     with _lock:
         require(not dest.exists(), "Setup is already complete.")
-        panel = _display_choice(body.get("epaper"), body.get("epaper_rotate", 0))
+        panel = _display_choice(body.get("epaper"), body.get("epaper_rotate", 0), body.get("epaper_layout", "current"))
         try:
             location = unit_identity.location(body.get("location", {"name": "Local UPS", "code": "local"}))
         except ValueError as e:
@@ -866,6 +990,22 @@ def install(data, body, lookups=None, session=None, *, recovery=None, preview=Fa
             units.append({"id": uid, "name": unit["name"].strip(), "model": unit["model"].strip(),
                           "ble": {"enabled": True, "config": str(dest / (uid + ".ble.json")), "capacity_wh": wh},
                           "rs485": {"enabled": bool(port), "port": port}})
+            if recovery is not None and "calibration" in unit:
+                profile = unit["calibration"]
+                require(users and port and "pack_ah" not in unit and "sizing" not in unit,
+                        "A calibrated unit needs its RS485 adapter and both NUT groups.")
+                charge = practice.calibrated(profile, groups, wh)
+                if "pack_names" in profile:
+                    units[-1]["rs485"]["names"] = profile["pack_names"]
+                units[-1].update(calibrated=True, charge=charge, thresholds=profile["thresholds"])
+            elif recovery is not None and "pack_ah" in unit:
+                units[-1]["charge"] = unit_identity.pack_settings(unit["pack_ah"])
+            if recovery is not None and "measured" in unit:
+                measured = practice.measured(unit["measured"])
+                require(port and set(measured["packs"]) == set(units[-1].get("charge", {}).get("packs", measured["packs"])),
+                        "Check the measured pack list and assign its RS485 adapter.")
+                units[-1]["measured"] = measured
+                practice.check_load_plan(units[-1])
             if unit.get("sizing") is not None:
                 require("groups" not in body["nut"], "Set shutdown points in Admin after setup.")
                 units[-1]["thresholds"] = sizing(unit["sizing"], wh)  # legacy setup payload
@@ -886,6 +1026,12 @@ def install(data, body, lookups=None, session=None, *, recovery=None, preview=Fa
                "shutdown": {"armed": False}, "ac_control": {"armed": False}}
         identity = plan = None
         if recovery is not None:
+            if any(u.get("calibrated") for u in units):
+                require(all(u.get("calibrated") for u in units) and recovery.get("practice") is None,
+                        "Do not mix measured load-based plans and fixed shutdown points.")
+                delays = {u["calibration"]["min_off_s"] for u in body["units"]}
+                require(len(delays) == 1, "The minimum AC off time must match across units.")
+                cfg["ac_control"]["min_off_s"] = delays.pop()
             identity = unit_identity.validate(cfg, recovery["identity"])
             maps = recovery.get("switch_maps", {})
             require(isinstance(maps, dict), "Invalid Bluetooth switch maps.")
@@ -895,34 +1041,41 @@ def install(data, body, lookups=None, session=None, *, recovery=None, preview=Fa
                         "Each Bluetooth switch map must match one restored unit.")
                 devices[key.upper()]["switch_ids"] = ble_switches.validate(ids)
             if recovery.get("practice") is not None:
-                plan = practice.validate(groups, min(u["ble"]["capacity_wh"] for u in units), recovery["practice"])
+                plan = practice.saved_points(groups, min(practice.usable_wh(u) for u in units), recovery["practice"],
+                                             cells=all(u["rs485"]["enabled"] for u in units))
         if preview:
             return
         with tempfile.TemporaryDirectory(dir=data) as tmp:
             stage = Path(tmp)
             if panel["enabled"]:
                 write_private(stage / "display.json", panel)
-            elif panel["rotate"]:
+            elif panel["rotate"] or panel.get("layout"):
                 write_private(stage / "display-off.json", panel)
             if recipient:
                 write_private(stage / "recipient.json", recipient)
             if preferences is not None:
                 write_private(stage / "restore-pending.json", preferences)
+            if recovery is not None:
+                for unit in units:
+                    write_private(stage / (unit["id"] + ".recommission"), True)
             if identity:
                 write_private(stage / "identity.json", identity)
             for unit, key in zip(units, requested):
                 config = stage / (unit["id"] + ".ble.json")
                 device = dict(devices[key])
                 ids = device.pop("switch_ids", None)
+                proof = device.pop("write_map_revision", None)
                 if ids:
                     write_private(config.with_suffix(".switches.json"), ids)
+                    if proof and recovery is None:
+                        write_private(config.with_suffix(".ac-map"), proof)
                 write_private(config, {"devices": [device]})
             if users:
                 nut["groups"] = entries
                 if not any("thresholds" in unit for unit in units):
                     cfg["practice_file"] = str(dest / "practice.json")
                     write_private(stage / "practice.json", plan or {
-                        "capacity_wh": min(u["ble"]["capacity_wh"] for u in units),
+                        "capacity_wh": min(practice.usable_wh(u) for u in units),
                         "groups": [dict(g, wh=None, shutdown_min=None) for g in groups],
                         "reserve_wh": None, "full_load_w": None, "margin_pct": 10, "configured": False})
                 nut["users_file"] = str(dest / "nut-users.json")

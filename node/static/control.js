@@ -1,5 +1,6 @@
 // Dashboard AC power cycle and Turn on. Site operators and admins confirm with a number.
-// The dashboard signs the request to the Pi. No plain Off. DC is never touched.
+// A hard cycle past the shutdown groups is for site admins only. The dashboard signs the request to
+// the Pi. DC is never touched.
 (() => {
   const D = window.PNUT_DASH, UN = window.PNUT_UNITS;
   if (!D) return;
@@ -44,8 +45,13 @@
   let S = null;
   const units = () => (UN && UN.list && UN.list.length) ? UN.list : [{ id: (S && S.unit && S.unit.id) || '1', name: S && S.unit && S.unit.name, paired_with: [] }];
   const unitById = id => units().find(u => u.id === id);
-  // Monitoring-only installs say so explicitly; a missing field keeps every control.
-  const monitorOnly = s => s?.capabilities?.manual_ac === false;
+  // Monitoring-only installs say so explicitly; a missing field keeps every control. On a Pi that reports a
+  // protection state the same flag only means "not right now" (a reading is missing), so it isn't used for that.
+  const monitorOnly = s => !s?.protection && s?.capabilities?.manual_ac === false;
+  const unavailable = s => !!s?.protection && (s.protection.manual === false || s.capabilities?.manual_ac === false);
+  const practising = s => s?.protection ? s.protection.armed !== true : monitorOnly(s);
+  // A Pi that reports a protection state takes one unit per action, and can turn AC off for good
+  const managed = () => !!S?.protection;
   const label = u => u ? `${esc(u.id)}${u.name ? ' · ' + esc(u.name) : ''}` : '';
   function atReserve(s) {
     const p = s && s.plan; if (!p) return null;
@@ -68,32 +74,34 @@
     if (s.mode !== 'on_battery' || !gs.length) { if (el) el.remove(); return; }
     if (!el) { el = document.createElement('div'); el.className = 'card'; el.id = 'stgCard'; host.before(el); }
     const sk = sd.skip, active = sk && sk.active, told = sd.told || {};
-    const mon = monitorOnly(s), dryStop = mon && sd.armed?.nut !== true, dryAc = mon && sd.armed?.ac !== true;
+    const mon = monitorOnly(s), prot = !!s.protection, noSkip = mon || prot;
+    const dryStop = practising(s) && (prot || sd.armed?.nut !== true), dryAc = practising(s) && (prot || sd.armed?.ac !== true);
     const need = g => mon && g.shutdown_min == null ? '' : `${g.shutdown_min}\u00a0min to shut down`;
     const rows = gs.map((g, i) => {
       let mid = `at ${wh(g.wh)}`, btn = '';
-      if (told[g.name]) mid = `<b>${dryStop ? 'Would be told to shut down' : 'Told to shut down'}</b> at ${hmIso(told[g.name].since)}${i === 0 && !active && !mon ? '<br><span class="s2">skipping no longer possible</span>' : ''}`;
+      if (told[g.name]) mid = `<b>${told[g.name].armed !== true && dryStop ? 'Would be told to shut down' : 'Told to shut down'}</b> at ${hmIso(told[g.name].since)}${i === 0 && !active && !noSkip ? '<br><span class="s2">skipping no longer possible</span>' : ''}`;
       else if (i === 0 && active) {
         mid = `<span class="chip">Skipped</span> by ${esc(sk.by)} at ${hmIso(sk.at)}<br><span class="s2">now shut down with ${esc(gs[1].label || gs[1].name)} at ${wh(gs[1].wh)}</span>`;
-        if (isAdmin && !mon) btn = '<button data-unskip="1">Cancel skip…</button>';
+        if (isAdmin && !noSkip) btn = '<button data-unskip="1">Cancel skip…</button>';
       } else if (i === 0) {
         const left = p.left_wh != null && p.full_cells_w ? (p.left_wh - g.wh) / p.full_cells_w : null;
         mid += left != null && left > 0 ? ` · in about ${hdur(left)}` : '';
         mid += `<br><span class="s2">${need(g)}${g.backup_cell_v ? `${need(g) ? ' · ' : ''}backup trigger lowest cell ${(+g.backup_cell_v).toFixed(2)}\u00a0V` : ''}</span>`;
         if (sk && !sk.active) mid += `<br><span class="s2">Skip used this outage (cancelled by ${esc(sk.cancelled_by)} at ${hmIso(sk.cancelled_at)})</span>`;
-        else if (isAdmin && !mon && gs.length > 1) btn = '<button data-skip="1">Skip this outage…</button>';
+        else if (isAdmin && !noSkip && gs.length > 1) btn = '<button data-skip="1">Skip this outage…</button>';
       } else {
         mid += i === 1 && active ? ` · <b>${esc(gs[0].label || gs[0].name)} too</b>` : '';
         mid += `<br><span class="s2">${need(g)}</span>`;
       }
       return `<div class="stg"><b>${esc(g.label || g.name)}</b><span>${mid}</span>${btn || '<span></span>'}</div>`;
     }).join('') + `<div class="stg"><b>AC off</b><span>${dryAc ? 'practice point ' : ''}at ${wh(p.cut_wh)}${p.cut_cell_v && !(mon && s.capabilities.rs485 === false) ? ` or a cell at ${(+p.cut_cell_v).toFixed(2)}\u00a0V` : ''}</span><span></span></div>`
-      + (mon ? `<div class="muted" style="font-size:12.5px;margin-top:8px">${dryStop && dryAc ? 'Monitoring only. These points are for practice: nothing is shut down or switched off.' : 'Monitoring only. Stages can\'t be skipped from here.'}</div>` : '');
+      + (prot && dryStop ? '<div class="muted" style="font-size:12.5px;margin-top:8px">Practice only: protection isn\'t armed, so an outage doesn\'t shut anything down or switch AC off.</div>'
+        : mon ? `<div class="muted" style="font-size:12.5px;margin-top:8px">${dryStop && dryAc ? 'Monitoring only. These points are for practice: nothing is shut down or switched off.' : 'Monitoring only. Stages can\'t be skipped from here.'}</div>` : '');
     const html = `<h3><span>${dryStop ? 'Practice shutdown stages' : 'Shutdown stages'}</span> <small>on battery · ${wh(p.left_wh)} left</small></h3>${rows}`;
     if (el.innerHTML !== html && !el.querySelector('button:hover, button:focus')) el.innerHTML = html;
   }
   async function openSkip() {
-    if (monitorOnly(S)) return;
+    if (monitorOnly(S) || managed()) return;
     const p = S.plan || {}, gs = p.groups || [], a = gs[0], b = gs[1];
     const hostsH = (a.wh - b.wh) / (p.full_cells_w || 1), netH = (b.wh - p.cut_wh) / (p.net_cells_w || 1);
     const q = shell(`<h4>Skip the ${esc((a.label || a.name).toLowerCase())} shutdown for this outage${units().length > 1 ? ' · ' + esc(S.unit.id) : ''}?</h4>
@@ -111,11 +119,11 @@
     q('#acIn').addEventListener('input', chk);
     q('#acCancel').onclick = () => dlg.close();
     q('#acGo').onclick = () => submit(q, { action: 'skip_hosts', units: [S.unit.id], code: q('#acIn').value.trim() }, q('#acGo'));
-    try { code = await newCode(); q('#acCode').textContent = code; } catch (e) { q('.err').textContent = e.message; }
+    try { code = await newCode('skip_hosts', [S.unit.id]); q('#acCode').textContent = code; } catch (e) { q('.err').textContent = e.message; }
     q('#acIn').focus();
   }
   function openUnskip() {
-    if (monitorOnly(S)) return;
+    if (monitorOnly(S) || managed()) return;
     const p = S.plan || {}, a = (p.groups || [])[0];
     if (!a) return;
     const below = p.left_wh != null && p.left_wh <= a.wh;
@@ -137,8 +145,13 @@
   // Switch off but output measured: the state isn't known, so no manual action until the readings agree again.
   const clash = s => s?.switches?.ac_conflict === true;
   const CLASH = "Power actions aren't available while this unit's AC readings conflict.";
-  function refuseClash() {
-    const q = shell(`<h4>AC control isn't available</h4><div class="infobox">The AC switch reads off, but output is detected. Manual actions are available again when the readings agree.</div><div class="btns"><button type="button" id="acCancel">Close</button></div>`);
+  const refuseClash = () => refuse('The AC switch reads off, but output is detected. Manual actions are available again when the readings agree.');
+  // Why a power action can't be asked for right now, on units that report a protection state
+  const WAITING = 'Waiting for the readings the Pi needs before it can switch AC.';
+  const NO_POINTS = 'Shutdown points have to be set by an admin first.';
+  const hasGroups = s => !!s?.plan?.groups?.length;
+  function refuse(why) {
+    const q = shell(`<h4>AC control isn't available</h4><div class="infobox">${esc(why)}</div><div class="btns"><button type="button" id="acCancel">Close</button></div>`);
     q('#acCancel').onclick = () => dlg.close();
   }
   async function clashing(ids) {         // looked up again at confirm: a partner unit, or a reading that changed since
@@ -160,10 +173,14 @@
     if (clash(s)) return `<div class="muted" style="font-size:12.5px;margin-top:8px">${CLASH}</div>`;
     const ac = s.switches && s.switches.ac;
     if (ac == null) return `<div class="acbtns"><button disabled>Power cycle…</button><span class="muted" style="font-size:12.5px">${s.links?.ble?.ok && s.dash?.reachable !== false ? 'switch reading unavailable' : 'waiting for a Bluetooth reading'}</span></div>`;
+    if (unavailable(s)) return `<div class="acbtns"><button disabled>${ac === false ? 'Turn on…' : 'Power cycle…'}</button></div><div class="muted" style="font-size:12.5px;margin-top:6px">Unavailable for now. ${WAITING}</div>`;
+    if (ac === false && s.grid?.present !== true) return `<div class="acbtns"><button disabled>Turn on…</button><span class="muted" style="font-size:12.5px">needs steady grid power</span></div>`;
     if (ac === false) return `<div class="acbtns"><button class="primary" data-acon="1">Turn on…</button></div>`;
+    if (!isAdmin && !hasGroups(s)) return `<div class="acbtns"><button disabled>Power cycle…</button>${s.protection ? '<button disabled>Turn off…</button>' : ''}<span class="muted" style="font-size:12.5px">needs shutdown points, set by an admin</span></div>`;
     const r = atReserve(s);
-    if (r) return `<div class="acbtns"><button disabled title="Not allowed at or below the reserve">Power cycle…</button></div><div class="acerr">Not available: ${esc(r)}.</div>`;
-    return `<div class="acbtns"><button data-accycle="1">Power cycle…</button></div>`;
+    const off = !s.protection ? '' : r || !hasGroups(s) ? `<button disabled title="${r ? 'Not allowed at or below the reserve' : 'Needs shutdown points'}">Turn off…</button>` : '<button data-acoff="1">Turn off…</button>';
+    if (r) return `<div class="acbtns"><button disabled title="Not allowed at or below the reserve">Power cycle…</button>${off}</div><div class="acerr">Not available: ${esc(r)}.</div>`;
+    return `<div class="acbtns"><button data-accycle="1">Power cycle…</button>${off}${s.protection && !hasGroups(s) ? '<span class="muted" style="font-size:12.5px">Turn off needs shutdown points</span>' : ''}</div>`;
   }
 
   // ---- dialogs
@@ -177,8 +194,9 @@
     current.showModal();
     return sel => current.querySelector(sel);
   }
-  async function newCode() {
-    const r = await post(`/api/sites/${encodeURIComponent(D.site)}/ac/code`);
+  // The number only confirms the action and units it was asked for
+  async function newCode(action, ids) {
+    const r = await post(`/api/sites/${encodeURIComponent(D.site)}/ac/code`, { action, units: ids });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || 'Failed.');
     return j.code;
@@ -187,7 +205,7 @@
     const current = btn.closest('dialog');
     if (!current?.open || current !== dlg) return;
     btn.disabled = true; q('.err').textContent = '';
-    if (['cycle', 'on'].includes(body.action)) {
+    if (['cycle', 'on', 'off'].includes(body.action)) {
       // Any edit, cancellation or replacement invalidates the in-flight check.
       const attempt = current._check = {};
       const invalidate = e => {
@@ -206,7 +224,7 @@
     if (!current.open || current !== dlg) return;
     if (!r.ok) {   // the number is used up either way: show a new one
       q('.err').textContent = j.error || 'Failed.';
-      try { const c = await newCode(); q('#acCode').textContent = c; q('#acIn').value = ''; q('#acIn').dispatchEvent(new Event('input')); dlg._code(c); } catch (e) { }
+      try { const c = await newCode(body.action, body.units); q('#acCode').textContent = c; q('#acIn').value = ''; q('#acIn').dispatchEvent(new Event('input')); dlg._code(c); } catch (e) { }
       return;
     }
     dlg.close();
@@ -216,20 +234,23 @@
   }
 
   async function openCycle() {
-    if (monitorOnly(S)) return;
+    if (!canAct || monitorOnly(S)) return;
     if (clash(S)) return refuseClash();
+    if (unavailable(S)) return refuse(WAITING);
+    if (!isAdmin && !hasGroups(S)) return refuse(NO_POINTS);
     const shown = (S && S.unit && S.unit.id) || units()[0].id;
     const me = unitById(shown) || units()[0];
     const multi = units().length > 1;
-    const pairOn = (me.paired_with || []).filter(id => unitById(id) && unitById(id).node === me.node);
-    const pairOff = (me.paired_with || []).filter(id => !pairOn.includes(id));
+    const mates = managed() ? [] : me.paired_with || [];
+    const pairOn = mates.filter(id => unitById(id) && unitById(id).node === me.node);
+    const pairOff = mates.filter(id => !pairOn.includes(id));
     const groups = (S.plan && S.plan.groups) || [];
     const waitMin = groups.length ? Math.max(...groups.map(g => g.shutdown_min || 0)) + 1 : 0;
     const q = shell(`<h4>Power cycle ${esc(window.PNUT_SITE_NAME || S.site.name)}?</h4>
       ${pairOn.length ? `<label class="toggle"><input type="checkbox" id="acBoth" checked><span><b>Both units together</b> (${[me.id, ...pairOn].map(esc).join(' and ')})</span></label>` : ''}
       ${multi ? `<div class="field" id="acPick"${pairOn.length ? ' style="display:none"' : ''}><span>Unit</span><span class="seg" id="acUnit">${units().map(u => `<button type="button" data-u="${esc(u.id)}" class="${u.id === me.id ? 'sel' : ''}">${label(u)}</button>`).join('')}</span></div>` : ''}
       ${pairOff.length ? `<div class="muted" style="font-size:12.5px">${pairOff.map(esc).join(', ')} ${pairOff.length > 1 ? 'are' : 'is'} on another Pi, so each unit is cycled on its own.</div>` : ''}
-      ${groups.length ? `<div class="field"><span>Mode</span><span class="seg" id="acMode"><button type="button" class="sel" data-m="hard">Hard</button><button type="button" data-m="graceful">Graceful</button></span></div>` : ''}
+      ${groups.length ? `<div class="field"><span>Mode</span>${isAdmin ? '<span class="seg" id="acMode"><button type="button" class="sel" data-m="graceful">Graceful</button><button type="button" data-m="hard">Hard</button></span>' : '<b>Graceful</b><span class="muted">Only site admins can skip the shutdown.</span>'}</div>` : ''}
       <div id="acHard" class="warnbox"></div>
       <div id="acGrace" class="infobox" style="display:none"><b>Graceful:</b> even with automation disarmed, every NUT stage (${groups.map(g => esc(g.label || g.name)).join(', ')}) is told to shut down now. The Pi waits the longest shutdown time plus 60\u00a0s (<b>${waitMin}\u00a0min</b>), with a countdown and a "Cycle now" button, then cycles the AC. There's no cancel once the stages were told.</div>
       <div class="field"><label for="acOff">Off time</label><input type="number" id="acOff" value="15" min="15" max="300" step="1" style="width:90px"><span class="muted">seconds (15 to 300)</span></div>
@@ -240,7 +261,12 @@
       <p class="muted" style="font-size:12px">Logged as <b>${esc(D.user)}</b> in the audit log. Push and email go out only if something goes wrong. The Pi reads the switch back after each step.</p>
       <div class="err"></div>
       <div class="btns"><button type="button" id="acCancel">Cancel</button><button type="button" class="danger" id="acGo" disabled>Power cycle</button></div>`);
-    let mode = 'hard', pick = me.id, code = null;
+    let mode = groups.length ? 'graceful' : 'hard', pick = me.id, code = null, asked = 0;
+    async function number() {            // again whenever the chosen units change
+      const mine = ++asked; code = null; q('#acCode').textContent = '…'; q('#acIn').value = ''; q('.err').textContent = ''; upd();
+      try { const c = await newCode('cycle', chosen()); if (mine === asked) { code = c; q('#acCode').textContent = c; upd(); } }
+      catch (e) { if (mine === asked) q('.err').textContent = e.message; }
+    }
     dlg._code = c => { code = c; upd(); };
     const both = () => !!(q('#acBoth') && q('#acBoth').checked);
     const chosen = () => both() ? [me.id, ...pairOn] : [pick];
@@ -255,13 +281,43 @@
       q('#acGo').disabled = !(code && q('#acIn').value.trim() === code && Number.isInteger(off) && off >= 15 && off <= 300);
     }
     q('#acMode')?.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; mode = b.dataset.m; q('#acMode').querySelectorAll('button').forEach(x => x.classList.toggle('sel', x === b)); upd(); });
-    q('#acUnit')?.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; pick = b.dataset.u; q('#acUnit').querySelectorAll('button').forEach(x => x.classList.toggle('sel', x === b)); upd(); });
-    q('#acBoth')?.addEventListener('change', () => { q('#acPick').style.display = both() ? 'none' : ''; upd(); });
+    q('#acUnit')?.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; pick = b.dataset.u; q('#acUnit').querySelectorAll('button').forEach(x => x.classList.toggle('sel', x === b)); number(); });
+    q('#acBoth')?.addEventListener('change', () => { q('#acPick').style.display = both() ? 'none' : ''; number(); });
     q('#acOff').addEventListener('input', upd); q('#acIn').addEventListener('input', upd);
     q('#acCancel').onclick = () => dlg.close();
     q('#acGo').onclick = () => submit(q, { action: 'cycle', units: chosen(), mode, off_s: +q('#acOff').value, code: q('#acIn').value.trim() }, q('#acGo'));
     upd();
-    try { code = await newCode(); q('#acCode').textContent = code; } catch (e) { q('.err').textContent = e.message; }
+    await number();
+    q('#acIn').focus();
+  }
+
+  // Sustained off, after the shutdown groups. No timer turns it back on.
+  async function openOff() {
+    if (!canAct || !managed()) return;
+    if (clash(S)) return refuseClash();
+    if (unavailable(S)) return refuse(WAITING);
+    if (!hasGroups(S)) return refuse(NO_POINTS);
+    const low = atReserve(S);
+    if (low) return refuse(`AC can't be turned off from here: ${low}.`);
+    const me = S.unit?.id || units()[0].id, groups = S.plan.groups, wait = Math.max(...groups.map(g => g.shutdown_min || 0)) + 1;
+    const q = shell(`<h4>Turn AC output off at ${esc(window.PNUT_SITE_NAME || S.site.name)}${units().length > 1 ? ' · ' + esc(me) : ''}?</h4>
+      <div class="warnbox"><b>AC goes off and stays off until someone turns it on.</b> It doesn't come back by itself, even after an outage.</div>
+      <div class="infobox">${groups.map(g => esc(g.label || g.name)).join(' and ')} ${groups.length > 1 ? 'are' : 'is'} told to shut down first. The Pi waits about <b>${wait}\u00a0min</b>, then turns AC off. You can't cancel once they've been told.</div>
+      <p style="font-size:13px">If this dashboard or your network runs on this unit, you'll lose access too. You would then have to turn AC on at the unit itself.</p>
+      <label class="toggle"><input type="checkbox" id="acSure"><span>Everything on this AC output can lose power.</span></label>
+      <p>To confirm, type this number:</p>
+      <div class="code" id="acCode">…</div>
+      <input type="text" class="typein" id="acIn" inputmode="numeric" autocomplete="off" placeholder="Type the number" aria-label="Confirmation number">
+      <p class="muted" style="font-size:12px">Logged as <b>${esc(D.user)}</b>. The Pi reads the switch back to confirm.</p>
+      <div class="err"></div>
+      <div class="btns"><button type="button" id="acCancel">Cancel</button><button type="button" class="danger" id="acGo" disabled>Turn off</button></div>`);
+    let code = null;
+    const chk = () => { q('#acGo').disabled = !(code && q('#acSure').checked && q('#acIn').value.trim() === code); };
+    dlg._code = c => { code = c; chk(); };
+    q('#acIn').addEventListener('input', chk); q('#acSure').addEventListener('change', chk);
+    q('#acCancel').onclick = () => dlg.close();
+    q('#acGo').onclick = () => submit(q, { action: 'off', units: [me], confirmed: true, code: q('#acIn').value.trim() }, q('#acGo'));
+    try { code = await newCode('off', [me]); q('#acCode').textContent = code; } catch (e) { q('.err').textContent = e.message; }
     q('#acIn').focus();
   }
 
@@ -269,8 +325,9 @@
     const ids = list && list.length ? list : [(S && S.unit && S.unit.id) || units()[0].id];
     if (monitorOnly(S) && (!S.unit?.id || ids.includes(S.unit.id))) return;
     if (clash(S) && (!S.unit?.id || ids.includes(S.unit.id))) return refuseClash();
+    if (unavailable(S) && (!S.unit?.id || ids.includes(S.unit.id))) return refuse(WAITING);
     const q = shell(`<h4>Turn AC output on at ${esc(window.PNUT_SITE_NAME || (S && S.site.name) || D.site)}${units().length > 1 ? ' · ' + ids.map(esc).join(' + ') : ''}?</h4>
-      <div class="infobox">This switches real power even when automation is disarmed. Everything plugged into ${ids.length > 1 ? 'these units\'' : 'this unit\'s'} AC output gets power again. The automatic restore (after steady grid) is skipped.</div>
+      <div class="infobox">This switches real power even when automation is disarmed. Everything plugged into ${ids.length > 1 ? 'these units\'' : 'this unit\'s'} AC output gets power again. The Pi refuses if grid power isn't steady.</div>
       <p>To confirm, type this number:</p>
       <div class="code" id="acCode">…</div>
       <input type="text" class="typein" id="acIn" inputmode="numeric" autocomplete="off" placeholder="Type the number">
@@ -283,7 +340,7 @@
     q('#acIn').addEventListener('input', chk);
     q('#acCancel').onclick = () => dlg.close();
     q('#acGo').onclick = () => submit(q, { action: 'on', units: ids, code: q('#acIn').value.trim() }, q('#acGo'));
-    try { code = await newCode(); q('#acCode').textContent = code; } catch (e) { q('.err').textContent = e.message; }
+    try { code = await newCode('on', ids); q('#acCode').textContent = code; } catch (e) { q('.err').textContent = e.message; }
     q('#acIn').focus();
   }
 
@@ -291,8 +348,9 @@
     const b = e.target.closest('#acCard button'); if (!b || b.disabled) return;
     if (b.dataset.accycle) openCycle();
     if (b.dataset.acon) openOn();
+    if (b.dataset.acoff) openOff();
   });
-  window.PNUT_AC = { site: D.site, card, openOn, openCycle };
+  window.PNUT_AC = { site: D.site, card, openOn, openCycle, openOff };
   // "Try again…" from a banner on another site's page lands here with ?turnon=<units>
   const t = new URLSearchParams(location.search).get('turnon');
   if (t && canAct) {

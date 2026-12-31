@@ -20,6 +20,33 @@ NODE_VERSION = _stamp.stamp(_stamp.files_in(*_HERE.glob("*.py"), _HERE / "static
 PAGE_VERSION = _stamp.PageFingerprint(_HERE / "static", interval=5)
 
 RS485_STALE_S = 10
+
+
+def observe_bms(previous, rec):
+    """Page 03 observations only. Never use the experimental counter as a charge source."""
+    wh, counter = rec.get("bms_wh"), rec.get("counter")
+    if type(counter) is not int or not 0 <= counter <= 65535:
+        return {}
+    if type(wh) is not int or not 1000 <= wh <= 10000:
+        wh = None
+    now = rec["m"]
+    dt = now - previous["at"] if previous else 0
+    continuous = previous and 0 < dt <= RS485_STALE_S and previous["wh"] == wh
+    repeats = min(3, previous["repeats"] + 1) if continuous else 1
+    # A decreasing word might be a wrap or a reset. Start a new observation
+    # instead of adding 65536 without evidence. Each window lasts up to 10 min.
+    if continuous and counter >= previous["counter"] and now - previous["start"] <= 600:
+        start, first = previous["start"], previous["first"]
+        drawn = previous["drawn"] + max(0, previous["amps"]) * dt / 3600
+    else:
+        start, first, drawn = now, counter, 0
+    return dict(at=now, start=start, first=first, counter=counter, drawn=drawn,
+                amps=rec["cur_a"], wh=wh, repeats=repeats, report=dict(
+                    reported_wh=wh if repeats >= 3 else None, charging_flag=rec.get("charging_flag"),
+                    counter=counter, counter_delta=counter-first if now > start else None,
+                    discharge_ah=round(drawn, 5) if now > start else None))
+
+
 CHG_A = 0.5            # summed pack current (A, charge) that starts a charge...
 CHG_END_A = 0.2        # ...and the level it must drop under to end it (no flicker at the taper)
 CHG_HOLD_S = 60        # a charging change must hold this long (top-up pulses after a full charge are shorter)
@@ -31,8 +58,62 @@ TICK_STALE_S = 30      # the safety tick hasn't finished for this long: NUT repo
 SOC_MARGIN_PCT = 10    # fallback energy from the unit's own SoC (when the RS485 count is unusable): this much lower
 
 
+def pi_usage(previous, root=Path("/proc")):
+    """Whole-machine busy time since the previous sample, and OS-visible memory."""
+    stats = dict(cpu_pct=None, ram_total_mib=None, ram_used_mib=None)
+    try:
+        with (root / "stat").open() as f:
+            fields = f.readline().split()
+        # Guest time is already counted in user/nice. Exclude idle and I/O wait.
+        if fields[:1] == ["cpu"] and len(fields) >= 9:
+            ticks = tuple(map(int, fields[1:9]))
+            stats["_cpu_ticks"] = ticks
+            if previous:
+                changes = [n - old for n, old in zip(ticks, previous)]
+                total = sum(changes)
+                if total > 0 and min(changes) >= 0:
+                    stats["cpu_pct"] = round(100 * (total - sum(changes[3:5])) / total, 1)
+    except (OSError, ValueError):
+        pass
+    try:
+        mem = {}
+        for line in (root / "meminfo").read_text().splitlines():
+            parts = line.split()
+            if len(parts) == 3 and parts[0] in ("MemTotal:", "MemAvailable:") and parts[2] == "kB":
+                mem[parts[0]] = int(parts[1])
+        total, available = mem["MemTotal:"], mem["MemAvailable:"]
+        if total > 0 and 0 <= available <= total:
+            stats.update(ram_total_mib=round(total / 1024, 1), ram_used_mib=round((total - available) / 1024, 1))
+    except (OSError, ValueError, KeyError):
+        pass
+    return stats
+
+
 def valid_soc(value):
     return value if type(value) in (int, float) and 0 <= value <= 100 else None
+
+
+def pi_metrics(pi):
+    """Use the memory total at sampling time, including before a Pi replacement."""
+    out = {}
+    cpu = pi.get("cpu_pct")
+    if type(cpu) in (float, int) and 0 <= cpu <= 100:
+        out["pi_cpu_pct"] = cpu
+    used, total = pi.get("ram_used_mib"), pi.get("ram_total_mib")
+    if (type(used) in (float, int) and type(total) in (float, int)
+            and 0 <= used <= total and 0 < total < math.inf):
+        out["pi_ram_pct"] = round(100 * used / total, 2)
+    # vcgencmd returns text. Keep the original diagnostics value even if parsing fails.
+    temp = pi.get("temp_c")
+    if type(temp) in (str, int, float):
+        try:
+            temp = float(temp)
+        except (ValueError, OverflowError):
+            pass
+        else:
+            if math.isfinite(temp):
+                out["pi_temp_c"] = temp
+    return out
 
 
 def bluetooth_capacity(cfg):
@@ -105,6 +186,7 @@ class State:
         # Only standalone monitors can switch readers while running.
         self.reader_lock = threading.RLock() if cfg.get("monitor_only") is True else nullcontext()
         self.packs = {}            # addr -> latest decoded RS485 record (+ "t")
+        self.bms = {}              # per-address observations for this adapter only
         self.ble = {}              # latest BLE fields
         self.ble_t = None
         self.rs485_t = None
@@ -126,6 +208,7 @@ class State:
         self.charge = None         # ChargeCounter, set by main
         self.shutdown = None       # Shutdown, set by main
         self.nut = None            # NutServer, set by main (None when nut.enabled is false)
+        self.rundown = None
         self.charging = None       # dict while charging: since, kind (float / after_outage / unknown), source (own / other)
         self.chg_cand = None       # (state, since, first estimate) of a charging change still being held
         self.grid_back_t = None    # when the grid last came back (for after-outage vs float)
@@ -137,6 +220,7 @@ class State:
         with self.lock:
             if src == "rs485":
                 rec["t"], rec["m"] = time.time(), monotonic()
+                self.bms[rec["addr"]] = observe_bms(self.bms.get(rec["addr"]), rec)
                 self.packs[rec["addr"]] = rec
                 self.rs485_t, self.rs485_m = rec["t"], rec["m"]
                 if self.charge and rec.get("cells") and rec.get("cur_a") is not None:
@@ -144,6 +228,19 @@ class State:
             else:
                 self.ble = rec
                 self.ble_t, self.ble_m = time.time(), monotonic()
+            test = self.rundown
+            if test and test.active:
+                try:
+                    if self.unit_clients() or self.shutdown.armed_nut or self.shutdown.armed_ac:
+                        test.fail("A client connected or control settings changed.")
+                    elif src == "rs485":
+                        test.pack(rec["m"], rec)
+                    else:
+                        output = rec.get("ac_data_output_hm") or {}
+                        test.bluetooth(self.ble_m, self.grid(), ble_switches.confirmed(rec),
+                                       output.get("ac_output_power"))
+                except Exception:
+                    test.fail("Invalid calibration reading. Restore utility and check the connections.")
         try:
             self.store.raw(src, rec, ts)
         except Exception as e:   # logging must never stop the readers (Audit 2026-12-21)
@@ -402,33 +499,35 @@ class State:
         if not thr.get("reserve_wh"):
             return None
         nv = thr.get("nominal_v", 50.9)
-        net_w = thr.get("network_load_w", 0) / thr.get("light_load_eff", 0.85)            # from the cells
+        import practice
+        out = practice.plan(thr, load_w, fixed=self.cfg.get("monitor_only") is True)
+        points, cut = out["groups"], out["cut_wh"]
         full_w = (load_w if load_w else thr.get("full_load_w", 0)) / thr.get("full_load_eff", 0.9)
-        cut = thr["reserve_wh"]
-        groups = thr.get("groups") or []
-        points, hold_end = [], cut
-        for g in groups:
-            if self.cfg.get("monitor_only") is True and "wh" in g:
-                wh = g["wh"]
-            elif g.get("before_cut_min") is not None:
-                wh = cut + g["before_cut_min"] / 60 * net_w
-            else:
-                wh = cut + thr.get("network_hold_h", 0) * net_w + g.get("shutdown_min", 0) / 60 * full_w
-            points.append({"name": g["name"], "label": g.get("label", g["name"]), "wh": round(wh),
-                           "backup_cell_v": g.get("backup_cell_v"), "shutdown_min": g.get("shutdown_min")})
-        out = {"cut_wh": round(cut), "cut_cell_v": thr.get("reserve_cell_v"), "groups": points,
-               "net_cells_w": round(net_w), "full_cells_w": round(full_w), "restore_min": thr.get("restore_min"),
-               "ac_on_min_pct": thr.get("ac_on_min_pct"), "cycle_ac": thr.get("cycle_ac_after_shutdown", True)}
         cs = charge_st or {}
         packs = cs.get("packs") or {}
+        if self.cfg.get("calibrated") or self.cfg.get("measured"):
+            expected = (self.cfg.get("measured") or {}).get("packs") or self.cfg["charge"]["packs"]
+            labels = self.cfg["rs485"].get("names", {}) if self.cfg.get("calibrated") else {}
+            if set(packs) != {labels.get(a, a) for a in expected}:
+                return out  # Never count an unexpected pack using a guessed Ah rating.
+        full_ah = sum(p["cap_ah"] for p in packs.values())
+        # Standalone practice uses the entered usable energy as a ceiling. Per-pack
+        # ratings determine the relative charge. Leave legacy control models alone.
+        usable = bluetooth_capacity(self.cfg) if self.cfg.get("monitor_only") is True else None
+        if usable and self.rs_enabled and (self.cfg.get("charge") or {}).get("reported_wh"):
+            # An unreviewed extra address must not inflate the saved energy budget.
+            import practice
+            usable = practice.usable_wh(self.cfg)
+        if usable and full_ah and (self.cfg.get("measured") or not self.cfg.get("calibrated")):
+            rated = isinstance((self.cfg.get("charge") or {}).get("capacity_ah"), dict)
+            nv = min(usable / full_ah, nv if self.cfg.get("measured") or not rated else 51.2)
         if packs and cs.get("total_pct") is not None:
             left_ah = sum(p["pct"] / 100 * p["cap_ah"] for p in packs.values() if p.get("pct") is not None)
-            full_ah = sum(p["cap_ah"] for p in packs.values())
             out.update(left_wh=round(left_ah * nv), full_wh=round(full_ah * nv))
             out["left_src"] = "counted"
         elif valid_soc(soc) is not None:
             if self.rs_enabled:
-                full_wh = sum(p["cap_ah"] for p in packs.values()) * nv
+                full_wh = full_ah * nv
             else:
                 full_wh = bluetooth_capacity(self.cfg)
             margin = float(thr.get("soc_fallback_margin_pct", SOC_MARGIN_PCT))
@@ -466,7 +565,8 @@ class State:
                 read_m = self.ble_m
                 cell = self.cell_min(fresh_only=True)
             self.shutdown.tick(t, grid, plan, cell, ac, read_m=read_m, ac_conflict=conflict)
-            if (self.cfg.get("practice_file") and grid is True and ac is True
+            if (self.cfg.get("practice_file") and not self.shutdown.armed_nut and not self.shutdown.hold
+                    and grid is True and ac is True
                     and self.shutdown.phase()["phase"] == "normal"):
                 import practice
                 revision = practice.revision(self.cfg)
@@ -497,7 +597,7 @@ class State:
         if not self.pi or t - self.pi.get("_t", 0) > 30:
             du = shutil.disk_usage("/")
             up = float(open("/proc/uptime").read().split()[0])
-            self.pi = {"_t": t, "host": socket.gethostname(), "ip": local_ip(),
+            self.pi = {**pi_usage(self.pi.get("_cpu_ticks")), "_t": t, "host": socket.gethostname(), "ip": local_ip(),
                        "throttled": sh(["vcgencmd", "get_throttled"]).replace("throttled=", ""),
                        "temp_c": sh(["vcgencmd", "measure_temp"]).replace("temp=", "").replace("'C", ""),
                        "uptime_s": int(up), "disk_used_gb": round(du.used / 1e9, 1),
@@ -633,7 +733,7 @@ class State:
 
     def snapshot_metrics(self):
         bv, _ = self.batt_v()
-        out = {}
+        out = pi_metrics(self.pi)
         if bv is not None:
             out["batt_v"] = bv
         cs = [c for p in self.packs.values() if self.pack_fresh(p) for c in p.get("cells", [])]
@@ -662,9 +762,23 @@ class State:
         return out
 
     # ---- full status for the API
+    def unit_clients(self, unit=None):
+        """Logged-in NUT clients for this unit and its aliases at the selected identity revision."""
+        if not self.nut:
+            return {}
+        if unit is None:
+            unit = self.cfg.get("unit", {})
+        prefixes = tuple(f"{c}-".upper() for c in [unit.get("short_code", unit.get("id")),
+                                                   *unit.get("nut_aliases", [])])
+        return {k: v for k, v in self.nut.client_list().items() if k.upper().startswith(prefixes)}
+
     def status(self):
         with self.reader_lock:
-            return self._status()
+            status = self._status()
+            if getattr(self, "protection", None):
+                status["protection"] = self.protection.view(status)
+                status["capabilities"]["manual_ac"] = status["protection"]["manual"]
+            return status
 
     def _status(self):
         t = time.time()
@@ -677,6 +791,9 @@ class State:
         for p in self.ordered_packs():
             d = {k: p.get(k) for k in ("addr", "name", "cells", "pack_mv", "temps_c", "cur_raw", "cur_a", "soc", "tail", "raw")}
             d["age_s"] = round(self.age(p.get("m")), 1) if p.get("m") is not None else None
+            observation = self.bms.get(p.get("addr"))
+            if observation and observation["at"] == p.get("m") and self.pack_fresh(p):
+                d["bms"] = observation["report"]
             d["est_pct"] = round(self.charge.pct(p["name"]), 1) if self.charge and self.charge.pct(p["name"]) is not None else None
             packs.append(d)
         cs = [(p["name"], i, c) for p in self.ordered_packs() if self.pack_fresh(p) for i, c in enumerate(p.get("cells", []))]
@@ -695,8 +812,6 @@ class State:
         load_now = self._load_on_battery()
         rs_age, bl_age = self.age(self.rs485_m), self.age(sample_m)
         unit = self.cfg.get("unit", {})
-        prefixes = tuple(f"{c}-".upper() for c in [unit.get("short_code", unit.get("id")),
-                                                   *unit.get("nut_aliases", [])])
         return {
             "site": self.cfg["site"], "unit": dict(unit, capacity_wh=bluetooth_capacity(self.cfg)),
             "time": now_iso(), "mode": mode,
@@ -744,6 +859,7 @@ class State:
             "links": {
                 "rs485": {"age_s": round(rs_age, 1) if rs_age is not None else None,
                           "generation": (self.cfg.get("rs485") or {}).get("generation"),
+                          "counted": sorted(self.charge.packs) if self.charge else [],
                           "ok": self.fresh(self.rs485_m, RS485_STALE_S),
                           **({k: v for k, v in rs.stats.items() if k not in ("polled", "answered")} if rs else {}),
                           "polled": sorted(rs.stats["polled"]) if rs else [],
@@ -752,8 +868,7 @@ class State:
                         "ok": ble_ok,
                         **(dict(bl.stats, session_s=round(t - bl.stats["session_since"]) if bl.stats["session_since"] else None) if bl else {})},
                 "nut": ({"enabled": True, "port": self.cfg.get("nut", {}).get("port", 3493),
-                         "clients": {k: v for k, v in nut.client_list().items()
-                                     if k.upper().startswith(prefixes)},
+                         "clients": self.unit_clients(unit),
                          **nut.stats} if nut else {"enabled": False}),
             },
             "pi": {k: v for k, v in self.pi.items() if not k.startswith("_")},

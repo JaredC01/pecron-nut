@@ -1,7 +1,7 @@
 """Manual AC power cycle and Turn on, sent by the dashboard (decided by the user, 2026-12-16).
 
 Only two actions exist: a CYCLE (AC off, wait off_s, AC back on by itself) and TURN ON (only while AC is off).
-There is no plain Off, and DC is never written. Works whether or not shutdown / AC control are armed (arming
+Explicit Off holds AC off until manually restored. DC is never written. Works whether or not shutdown / AC control are armed (arming
 only gates the automatic sequence). A cycle is refused at or below the reserve; it is allowed on battery.
 
 Steps of a cycle (one unit, or every unit of a pair on this Pi together):
@@ -245,7 +245,9 @@ class Jobs:
             if (phase not in ("connect", "on", "done", "failed") or j["mode"] is not None or j["off_s"] is not None
                     or j.get("went_off") or j.get("maybe_off") or j.get("held_off")):
                 return "Turn on phase"
-        elif j["action"] == "cycle":
+        elif j["action"] in ("cycle", "off"):
+            if j["action"] == "off" and (phase in ("wait", "on") or len(us) != 1 or j["mode"] != "graceful"):
+                return "explicit off"
             if j["mode"] not in ("hard", "graceful") or type(j["off_s"]) is not int or not OFF_MIN <= j["off_s"] <= OFF_MAX:
                 return "cycle settings"
             if phase not in ("connect", "grace", "off", "reconcile", "wait", "on", "done", "failed"):
@@ -390,7 +392,9 @@ class Jobs:
         with self.lock:
             if self.running():
                 raise Refused("another power action is still running on this Pi")
-            if action not in ("cycle", "on"):
+            if action == "off" and (mode != "graceful" or len(unit_ids) != 1):
+                raise Refused("Turn off requires a single unit and graceful shutdown")
+            if action not in ("cycle", "off", "on"):
                 raise Refused("unknown action")
             if not unit_ids:
                 raise Refused("no unit given")
@@ -409,7 +413,7 @@ class Jobs:
                 first = us[0].id
                 if sorted(x.id for x in us[1:]) != sorted(unitcfg.paired(ucfgs, first)):
                     raise Refused("several units at once only for paired units on this Pi")
-            if action == "cycle":
+            if action in ("cycle", "off"):
                 try:
                     off_s = int(off_s)
                 except (TypeError, ValueError):
@@ -553,6 +557,11 @@ class Jobs:
                     with sd.lock:
                         if j["per"][uid].get("on_at"):
                             sd.after_cycle(time.time(), "power cycle" if j["action"] == "cycle" else "turn on")
+                        elif j["action"] == "off":
+                            if uid in j.get("maybe_off", []):
+                                sd.keep_off()
+                            elif sd.s.pop("intentional_off", None):
+                                sd.save()
                         elif uid in j.get("went_off", []):
                             sd.mark_outage_off(time.time())
                         elif uid in j.get("maybe_off", []):
@@ -580,6 +589,8 @@ class Jobs:
                         j["per"][u.id]["connected_s"] = round(monotonic() - t0, 1)
                 if not waiting:
                     break
+                if any(getattr(u.state, "protection", None) for u in us):
+                    return self._end("connect_failed", "A fresh connection is required. Please try again.")
                 if monotonic() - t0 > CONNECT_S:
                     names = ", ".join(u.id for u in waiting)
                     return self._end("connect_failed", f"couldn't reach {names} over Bluetooth within {CONNECT_S} s; nothing was switched")
@@ -604,7 +615,8 @@ class Jobs:
             # Both the job and the automatic owner must survive a crash before dispatch.
             self._set(maybe_off=[u.id for u in us])
             for u in us:
-                if u.state.shutdown and not u.state.shutdown.expect_off():
+                sd = u.state.shutdown
+                if sd and not (sd.keep_off() if j["action"] == "off" else sd.expect_off()):
                     raise OSError("cannot persist possible OFF")
             went = self._switch(us, False)
             unsure = [u.id for u in us if u not in went and u.id in j["maybe_off"]]
@@ -613,6 +625,9 @@ class Jobs:
                     return self._end("off_failed", f"AC unconfirmed for {', '.join(unsure)}. Check the output and "
                                      "automatic restore arming before relying on recovery.")
                 return self._end("off_failed", "AC output didn't go off; nothing was cut")
+            if j["action"] == "off":
+                self._set(went_off=[u.id for u in went])
+                return self._end("ok")
             self._off_wait([u.id for u in went])
         if j["phase"] == "reconcile":   # restarted during the off step
             end_m = monotonic() + CONNECT_S
@@ -625,11 +640,15 @@ class Jobs:
                 # can't tell whether the off-write went out: never claim nothing was cut (Astra Pass 2 H6).
                 # Off-or-unknown units go to the automatic restore; graceful tells stay, so the AC cycle happens
                 self._set(maybe_off=unknown + off)
+                if j["action"] == "off":
+                    return self._end("interrupted", "AC could not be verified after restart. Check the output. Automatic restore is held.")
                 return self._end("interrupted", f"the node restarted during the off step and {', '.join(unknown)} "
                                  "couldn't be read; left to the automatic restore")
             self._set(maybe_off=off)
             if not off:
                 return self._end("interrupted", "AC reads on after restart. No further OFF requested.")
+            if j["action"] == "off":
+                return self._end("ok")
             self._off_wait(off)
         if j["phase"] == "wait":
             end_m = self.wait_end_m if self.wait_end_m is not None else monotonic() + j["off_s"]
@@ -809,6 +828,8 @@ class Jobs:
                 j = self.job
                 if not j or j.get("id") != job_id or j.get("ended") or j.get("phase") != ("on" if want else "off"):
                     return False
+            if want and j["action"] == "on" and getattr(u.state, "protection", None):
+                return u.state.grid_live() is True
             if want:   # never switch back on at the reserve on battery (the cycle leaves it off instead)
                 return j["action"] == "on" or not self._too_low(u)
             if j["mode"] == "graceful":
@@ -829,7 +850,7 @@ class Jobs:
         for attempt in range(1, TRIES + 1):
             sent = {}
             for u in left:
-                sent[u.id] = self._ble(u).request_ac(want, f"power cycle by {j['by']}" if j["action"] == "cycle" else f"turn on by {j['by']}",
+                sent[u.id] = self._ble(u).request_ac(want, f"{j['action']} by {j['by']}",
                                         ttl=TRY_S - 5, guard=self._guard(u, want, j["id"]))
                 if not want and u.state.shutdown:
                     with u.state.shutdown.lock:

@@ -14,6 +14,7 @@ from itertools import groupby
 
 ROLES = ("viewer", "operator", "admin")
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS hybrid_copies (link TEXT, user_id INTEGER, PRIMARY KEY(link, user_id));
 CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, username TEXT UNIQUE NOT NULL, pw TEXT NOT NULL,
   created TEXT, disabled INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS roles (user_id INTEGER, site TEXT, role TEXT, PRIMARY KEY (user_id, site));
@@ -170,7 +171,10 @@ class DB:
         return self.stored_roles(uid)
 
     def set_global(self, uid, on):
-        self.x("UPDATE users SET global_admin = ? WHERE id = ?", (1 if on else 0, uid))
+        with self.lock, self.c:
+            self.c.execute("UPDATE users SET global_admin = ? WHERE id = ?", (1 if on else 0, uid))
+            if not on:
+                self.c.execute("DELETE FROM hybrid_copies WHERE user_id = ?", (uid,))
 
     def promote_full_admins(self):
         """Once ever (first server start with global admins): admins of every configured site become global."""
@@ -203,7 +207,7 @@ class DB:
                 new = f"{base} #{n}"
             info = (old, new, u["email"], self.stored_roles(uid), bool(u["global_admin"]))
             c = self.c
-            for t in ("sessions", "roles", "site_alerts"):
+            for t in ("sessions", "roles", "site_alerts", "hybrid_copies"):
                 c.execute(f"DELETE FROM {t} WHERE user_id = ?", (uid,))
             c.execute("DELETE FROM users WHERE id = ?", (uid,))
             c.execute("UPDATE audit SET username = ? WHERE username = ?", (new, old))
@@ -254,13 +258,33 @@ class DB:
     def set_alert(self, uid, site, on):
         self.x("INSERT OR REPLACE INTO site_alerts VALUES (?, ?, ?)", (uid, site, 1 if on else 0))
 
-    def recipients(self, site):
-        """(username, email) of everyone who gets this site's alert emails."""
+    def user_recipients(self, site):
+        """Enabled accounts with site access and their alert bell on."""
         out = []
         for u in self.q("SELECT id, username, email FROM users WHERE disabled = 0 AND email IS NOT NULL AND email != ''"):
             if site in self.roles(u["id"]) and self.alerts_on(u["id"], site):
                 out.append((u["username"], u["email"]))
         return out
+
+    def hybrid_recipients(self):
+        if getattr(self, "local_fleet", False):
+            return self.q("""SELECT id, coalesce(json_extract(state,'$.mail_list'),'[]') FROM fleet
+                             WHERE json_extract(state,'$.status')='active'
+                             AND json_extract(state,'$.management') IS NOT NULL
+                             AND NOT json_extract(state,'$.bench')""", one=True)
+
+    def recipients(self, site):
+        with self.lock:
+            row = self.hybrid_recipients() if site == "local" else None
+            if not row:
+                return self.user_recipients(site)
+            # The first element goes to the audit log. Never put a synced address there.
+            people = {a.casefold(): ("site recipient", a) for a in json.loads(row[1])}
+            for u in self.q("""SELECT id,username,email FROM users JOIN hybrid_copies ON user_id=id
+                               WHERE link=? AND disabled=0 AND global_admin=1 AND email!=''""", (row[0],)):
+                if self.alerts_on(u["id"], site):
+                    people.setdefault(u["email"].casefold(), (u["username"], u["email"]))
+            return list(people.values())
 
     def alert_settings(self, site):
         r = self.q("SELECT * FROM alert_settings WHERE site = ?", (site,), one=True)
@@ -314,6 +338,17 @@ class DB:
         r = self.q("SELECT * FROM incidents WHERE site = ? AND kind = ? AND ended_t IS NULL ORDER BY id DESC LIMIT 1", (site, kind), one=True)
         return self._inc(r)
 
+    def pushover_in_use(self, now):
+        """Keep the original token until all potentially repeating deliveries are resolved."""
+        return bool(self.q("""
+            SELECT 1 FROM incidents
+            WHERE (receipt IS NOT NULL OR json_extract(stats, '$.po_pending') IS NOT NULL)
+            AND coalesce(ack_via, '') != 'pushover'
+            AND (coalesce(json_extract(stats, '$.po_until'),
+                          coalesce(nullif(last_po, 0), alerted_t, started_t) + 10860) > ?
+                 OR (ended_t IS NULL AND acked_t IS NULL AND receipt IS NOT NULL))
+            LIMIT 1""", (now,), one=True))
+
     def recent_incidents(self, since_t):
         return [self._inc(r) for r in self.q("SELECT * FROM incidents WHERE ended_t IS NULL OR ended_t >= ? ORDER BY id", (since_t,))]
 
@@ -331,9 +366,12 @@ class DB:
     def update_incident(self, iid, **kw):
         if "stats" in kw:
             kw["stats"] = json.dumps(kw["stats"])
-        for k, v in kw.items():
-            assert k in ("alerted_t", "last_po", "last_email", "receipt", "acked_t", "acked_by", "ack_via", "ended_t", "stats")
-            self.x(f"UPDATE incidents SET {k} = ? WHERE id = ?", (v, iid))
+        fields = {"alerted_t", "last_po", "last_email", "receipt", "acked_t", "acked_by", "ack_via", "ended_t", "stats"}
+        if not kw or not kw.keys() <= fields:
+            raise ValueError("Invalid incident update")
+        # A crash must not commit a delivery timestamp separately from its receipt and retry state.
+        assignments = ", ".join(f"{k} = ?" for k in kw)
+        self.x(f"UPDATE incidents SET {assignments} WHERE id = ?", (*kw.values(), iid))
 
     # ---- two-factor (TOTP); secrets never leave the server except once, at setup
     def set_totp_pending(self, uid, secret):

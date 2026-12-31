@@ -18,6 +18,7 @@ the node's raw RS485 log.
 
 import glob
 import json
+import secrets
 import powerstate
 import os
 import time
@@ -25,6 +26,126 @@ from datetime import datetime
 
 MAX_DT = 30          # seconds: a longer gap between replies doesn't count as current flowing
 FRESH_S = 60         # a pack not heard from for this long has no usable estimate (Audit 2026-12-21)
+
+
+class Rundown:
+    """A volatile, per-unit bench observer. It never issues a command or changes a rating."""
+    def __init__(self, mode, addresses, now):
+        self.mode, self.token = mode, secrets.token_hex(16)
+        self.state, self.reason = "waiting", ""
+        self.start = self.top = self.low_at = self.low = None
+        self.outage = self.off = 0
+        self.last_ble = self.created = now
+        self.elapsed = 0
+        self.last = {}
+        self.totals = {a: [0., 0.] for a in addresses}
+
+    @property
+    def active(self):
+        return self.state in ("waiting", "ready", "running")
+
+    def fail(self, reason):
+        self.state, self.reason = "failed", reason
+
+    def view(self):
+        packs = {a: dict(ah=round(ah, 3), wh=round(wh, 2)) for a, (ah, wh) in self.totals.items()}
+        return dict(state=self.state, reason=self.reason, mode=self.mode, seconds=int(self.elapsed),
+                    low_v=self.low, packs=packs, token=self.token)
+
+    def check(self, now):
+        if not self.active:
+            return
+        if (now - self.last_ble > 60 or now - self.created > 7 * 86400
+                or any(now - self.last.get(a, (self.created,))[0] > 10 for a in self.totals)):
+            self.fail("Readings were interrupted or the test expired. Restore utility and start again.")
+
+    def pack(self, now, rec):
+        self.check(now)
+        if not self.active:
+            return
+        addr, cells, amps = rec["addr"], rec["cells"], rec["cur_a"]
+        if addr not in self.totals or len(cells) != 16 or rec.get("bad"):
+            return self.fail("The pack list changed or a reading was invalid.")
+        volts = rec["pack_mv"] / 1000
+        prior = self.last.get(addr)
+        self.last[addr] = (now, amps, volts, sum(cells) >= 3500 * 16 and abs(amps) < 0.5)
+        if prior and now <= prior[0]:
+            return self.fail("Pack readings arrived out of order.")
+        if self.state == "waiting":
+            if len(self.last) < len(self.totals) or not all(v[3] for v in self.last.values()):
+                self.top = None
+            elif self.top is None:
+                self.top = now
+            elif now - self.top >= 60:
+                self.state = "ready"
+            return
+        if not prior:
+            return self.fail("Pack readings arrived out of order.")
+        if self.state == "ready" and not self.outage:
+            if now - self.top > 960:
+                return self.fail("The full-charge window expired. Start again.")
+            if amps <= -0.5:
+                self.state, self.top = "waiting", None
+            return
+        if amps < -0.5:
+            return self.fail("Charging was detected. Start again from a full charge.")
+        # Count only intervals after the first observation of utility loss.
+        dt = (now - max(prior[0], self.start)) / 3600
+        self.totals[addr][0] += prior[1] * dt
+        self.totals[addr][1] += prior[1] * prior[2] * dt
+        if self.state == "ready":
+            if now - self.start > 60:
+                self.fail("Discharge began without a confirmed outage and AC load. Start again.")
+            return
+        self.elapsed = now - self.start
+        low = min(cells) / 1000
+        self.low = low if self.low is None else min(low, self.low)
+        if amps > 0 and low <= 2.85:
+            self.low_at = now
+        if self.mode == "reserve" and amps > 0 and low <= 3.10:
+            self.state = "reserve"
+
+    def bluetooth(self, now, grid, ac, watts):
+        self.check(now)
+        if not self.active:
+            return
+        if now < self.last_ble or type(grid) is not bool or type(ac) is not bool:
+            return self.fail("Bluetooth could not confirm grid and AC status.")
+        self.last_ble = now
+        if grid:
+            if self.outage or not ac:
+                self.fail("Utility returned early or AC was switched off.")
+            return
+        if self.state == "waiting":
+            return self.fail("Wait for every pack to be full before removing utility.")
+        if not self.outage:
+            self.start = now
+        self.outage += 1
+        if type(watts) not in (int, float) or not 0 <= watts < float("inf"):
+            return self.fail("Bluetooth could not confirm AC output power.")
+        if ac:
+            if self.off:
+                return self.fail("AC output changed during cutoff confirmation.")
+            if self.state == "ready" and self.outage >= 2 and watts and watts > 0:
+                self.state = "running"
+            return
+        if (self.mode != "full" or self.state != "running" or self.low_at is None
+                or now - self.low_at > 60 or watts != 0 or self.elapsed < 600):
+            return self.fail("No verified low-cell cutoff. These readings cannot be saved.")
+        self.off += 1
+        if self.off >= 2:
+            import practice
+            try:
+                practice.measured({"packs": self.view()["packs"]})
+            except ValueError:
+                return self.fail("Check the measured pack energies and start again.")
+            self.state = "complete"
+
+
+def pack_keys(cfg, values):
+    """Backups and bench results use bus addresses. The counter uses the reader's history keys."""
+    names = cfg.get("rs485", {}).get("names", {}) if cfg.get("calibrated") else {}
+    return {names.get(addr, addr): value for addr, value in values.items()}
 
 
 class ChargeCounter:
@@ -40,6 +161,12 @@ class ChargeCounter:
         self.packs = {}          # name -> {ah, last_t, last_a, full_t, top_since}
         self.seen_m = {}         # name -> monotonic time of the last reply (not saved: only this run counts)
         self.expected = [str(x) for x in (c.get("packs") or [])]   # optional: the packs this unit must have
+        if cfg.get("measured"):
+            self.cap = {a: p["ah"] for a, p in cfg["measured"]["packs"].items()}
+            self.expected = sorted(self.cap)
+        if cfg.get("calibrated"):
+            self.cap = pack_keys(cfg, self.cap)
+            self.expected = sorted(self.cap)
 
     def cap_ah(self, name):
         return float(self.cap.get(name, self.cap.get("default", 75.0))) if isinstance(self.cap, dict) else float(self.cap)

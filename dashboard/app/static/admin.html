@@ -9,8 +9,51 @@
 <script>const t = localStorage.getItem('theme'); if (t && t !== 'system') document.documentElement.dataset.theme = t;</script>
 <style>
   .err { color: var(--critical); } .ok { color: var(--good-text); }
-  main { max-width: 1440px; }
-  .card { margin-bottom: 16px; }
+  /* Layout: a section list beside one column of cards that all share the same width. Under 1100px the list is a strip on top */
+  html { scroll-padding-top: 16px; }
+  main { max-width: 1300px; }
+  .ad-links { white-space: nowrap; }
+  .ad { display: grid; grid-template-columns: 196px minmax(0, 1fr); gap: 0 28px; align-items: start; }
+  .ad-nav { position: sticky; top: 16px; padding: 0; background: none; border: 0; display: block; max-height: calc(100vh - 32px); overflow-y: auto; }
+  .ad-nav ul { list-style: none; margin: 0; padding: 0; }
+  .ad-nav a { display: block; color: var(--ink-2); text-decoration: none; border-radius: 6px; padding: 6px 10px; overflow-wrap: anywhere; }
+  .ad-nav a:hover { color: var(--ink); background: var(--surface-2); }
+  .ad-nav a:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .ad-nav > ul > li + li { margin-top: 8px; }
+  .ad-nav > ul > li > a { color: var(--ink); font-weight: 600; }
+  .ad-nav > ul > li > a[aria-current] { background: var(--surface); box-shadow: inset 3px 0 0 var(--accent); }
+  .ad-nav ul ul a { font-size: 13px; padding: 4px 10px 4px 20px; }
+  .ad-group + .ad-group { margin-top: 32px; }
+  .ad-group > h2 { margin: 0 0 12px; font-size: 18px; line-height: 1.3; }
+  .ad-group > h2:focus { outline: none; }
+  .ad-group > .card { margin-bottom: 16px; scroll-margin-top: 16px; }
+  .ad-group > .card:last-child { margin-bottom: 0; }
+  .card > h3 { flex-wrap: wrap; gap: 4px 12px; }
+  .ad [hidden] { display: none !important; }
+  /* the checks and choices use the width of the card */
+  #protection .pp-checks { max-width: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 32px; }
+  #protection .pp-checks li:nth-child(2) { border-top: 0; }
+  @media (max-width: 1099px) {
+    html { scroll-padding-top: 60px; }
+    main { padding: 16px 20px 40px; }
+    .ad { grid-template-columns: minmax(0, 1fr); }
+    .ad-nav { top: 0; z-index: 5; margin: -16px -20px 16px; padding: 6px 14px; background: var(--page); border-bottom: 1px solid var(--border); max-height: none; overflow: auto hidden; scrollbar-width: none; }
+    .ad-nav ul ul { display: none; }
+    .ad-nav > ul { display: flex; gap: 2px; }
+    .ad-nav > ul > li + li { margin-top: 0; }
+    .ad-nav > ul > li > a { display: flex; align-items: center; min-height: 40px; padding: 0 10px; font-weight: 500; color: var(--ink-2); white-space: nowrap; }
+    .ad-nav > ul > li > a[aria-current] { color: var(--ink); font-weight: 600; background: none; border-radius: 0; box-shadow: inset 0 -3px 0 var(--accent); }
+    .ad-group > .card { scroll-margin-top: 0; }
+    .ad-group > #fleet { scroll-margin-top: 0; }   /* over the script's own margin */
+  }
+  @media (max-width: 760px) { #protection .pp-checks { grid-template-columns: minmax(0, 1fr); } #protection .pp-checks li:nth-child(2) { border-top: 1px solid var(--grid); } }
+  @media (max-width: 620px) {
+    header { gap: 4px 8px; padding: 10px 12px; } .ad-links { font-size: 13px; }
+    main { padding: 16px 12px 32px; }
+    .ad-nav { margin: -16px -12px 14px; padding: 4px 4px; }
+    .ad-nav > ul { justify-content: space-between; } .ad-nav > ul > li > a { padding: 0 8px; font-size: 13.5px; }
+    .card { padding: 14px; }
+  }
   .card h3 small input { text-transform: none; }
   table.t { border-collapse: collapse; width: 100%; font-size: 13px; }
   table.t th, table.t td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; white-space: nowrap; }
@@ -23,13 +66,17 @@
   .scroller { overflow-x: auto; }
   .scroller table.t tr > :first-child { position: sticky; left: 0; z-index: 1; }
   .scroller table.t th:first-child { background: var(--surface); }
+  #auditBox { max-height: 560px; overflow: auto; }
+  #auditBox:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #auditBox th { position: sticky; top: 0; z-index: 2; background: var(--surface); } #auditBox th:first-child { z-index: 3; }
+  #auditBox td { vertical-align: top; }
   .uname { display: inline-block; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; font-weight: 700; }
   tr.noemail .uname { color: var(--ink-2); font-weight: 600; cursor: help; }
   tr.noemail .bell, tr.noemail select { opacity: .45; }
   .cell2 { display: flex; gap: 8px; align-items: center; white-space: nowrap; }
   .role { width: 112px; box-sizing: border-box; height: 30px; font-size: 13px; }
-  .role.fixed { display: inline-flex; align-items: center; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; color: var(--ink-2); background: var(--surface-2); }
-  input.e { width: 210px; padding: 5px 7px; }
+  .role.fixed { width: auto; min-width: 112px; display: inline-flex; align-items: center; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; color: var(--ink-2); background: var(--surface-2); }
+  input.e { width: 100%; min-width: 190px; padding: 5px 7px; }
   input.e.need { border-color: var(--warning); }
   input.n { width: 56px; padding: 4px 6px; text-align: right; }
   .acts { display: flex; gap: 6px; }
@@ -44,8 +91,51 @@
   .bell.demo { width: 18px; height: 18px; flex-basis: 18px; vertical-align: -5px; cursor: default; }
   .bell.demo svg { width: 12px; height: 12px; }
   .hidden { visibility: hidden; }
-  .addrow { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  .note { color: var(--ink-2); font-size: 12px; margin-top: 8px; }
+  .add { border-top: 1px solid var(--grid); margin-top: 18px; padding-top: 14px; }
+  .add h4 { margin: 0 0 10px; font-size: 15px; }
+  .addrow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 16px; }
+  .addrow label { display: block; font-weight: 600; margin-bottom: 4px; } .addrow input { width: 100%; padding: 8px 10px; }
+  .addend { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin-top: 14px; }
+  .addend label { display: flex; align-items: center; gap: 8px; } .addend input { margin: 0; accent-color: var(--accent); }
+  .find { width: 220px; max-width: 100%; }
+  .note { color: var(--ink-2); font-size: 13px; margin: 10px 0 0; max-width: 76ch; }
+  .say:not(:empty) { margin-top: 10px; font-size: 13px; }
+  :is(#userCard, #sessCard, #accessCard, #alertsCard) :is(input, select, button, a):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #users td > .muted { white-space: normal; overflow-wrap: break-word; }
+  @media (min-width: 621px) and (max-width: 1299px) { #users .acts { flex-wrap: wrap; width: 218px; } #users :is(th, td) { padding: 6px 5px; } #users input.e { min-width: 130px; } #users .uname { max-width: 96px; } #users td > .muted { display: block; }
+    #sess td, #siteAlerts th { white-space: normal; } #siteAlerts :is(th, td) { padding: 6px 5px; } #sess button { white-space: nowrap; } }
+  @media (min-width: 621px) and (max-width: 740px) { #users .acts { width: 118px; } #users .acts button { flex: 1 1 100%; } #users input.e { min-width: 110px; } }
+  /* phones: every table row becomes a small block, one labelled line per value */
+  @media (max-width: 620px) {
+    .find { width: 100%; } #userCard > h3 small { flex: 1 1 100%; }
+    .addrow { grid-template-columns: minmax(0, 1fr); } .addend button { flex: 1 1 100%; min-height: 40px; }
+    .stack { overflow-x: visible; }
+    .stack :is(table, tbody) { display: block; }
+    .stack tr:not(:only-child):first-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .stack tr { display: block; padding: 12px 0; border-top: 1px solid var(--grid); }
+    .stack tr:nth-child(2) { border-top: 0; padding-top: 2px; }
+    .stack table.t.striped tr > td { display: grid; grid-template-columns: 124px minmax(0, 1fr); gap: 0 12px; align-items: center; min-height: 32px; padding: 3px 0; border: 0; background: none; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+    .stack td[data-l]::before { content: attr(data-l); color: var(--ink-2); font-size: 12.5px; }
+    .scroller.stack table.t tr > :first-child { position: static; }
+    .stack table.t.striped tr > td.head { display: block; min-height: 0; font-size: 15px; padding-bottom: 6px; } .stack td.head::before { content: none; }
+    .stack table.t.striped tr > td.full { display: block; padding-top: 8px; } .stack td.full::before { content: none; }
+    .stack .uname { max-width: 100%; }
+    .stack input.e { min-width: 0; } .stack :is(input.e, input.n) { padding: 8px 10px; } .stack input.n { width: 76px; }
+    .stack td > .pill { justify-self: start; }
+    .stack td > input[type=checkbox] { justify-self: start; width: 18px; height: 18px; margin: 0; }
+    .stack .acts { flex-wrap: wrap; } .stack .acts button { flex: 1 1 40%; min-height: 40px; }
+    .stack .cell2 .role { flex: 1; width: auto; min-width: 0; height: 40px; } .stack .cell2 .bell { width: 40px; height: 40px; flex-basis: 40px; }
+    .stack .cell2 .bell.hidden { display: inline-flex; }
+    #sess button, #siteAlerts button { min-height: 40px; } #siteAlerts td button { margin: 4px 0; }
+    #auditBox { max-height: 70vh; overflow-y: auto; }
+    .stack #audit tr > td { grid-template-columns: 64px minmax(0, 1fr); min-height: 0; } #audit td:empty { display: none !important; }
+    .sessend button { flex: 1 1 100%; min-height: 40px; }
+  }
+  @media (max-width: 400px) { .ad-nav > ul > li > a { padding: 0 5px; font-size: 13px; } }
+  @media (max-width: 370px) {
+    .stack table.t.striped tr > td { grid-template-columns: 88px minmax(0, 1fr); gap: 0 10px; }
+    .ad-nav > ul > li > a { padding: 0 4px; font-size: 12.5px; }
+  }
   .akv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 16px; font-size: 13px; align-items: center; overflow-wrap: anywhere; }
   .akv .k { color: var(--ink-2); }
   .tag { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); }
@@ -61,7 +151,7 @@
   button.danger { background: var(--critical); color: #fff; border-color: var(--critical); }
   button.danger:disabled { opacity: .45; cursor: default; }
   /* Shutdown Points (standalone Pi with NUT) */
-  :is(#points, #unitConfig, #epaper) { --sp-bad: #ff7b7b; --sp-line: #a8a8a8; max-width: 760px; }
+  :is(#points, #unitConfig, #epaper) { --sp-bad: #ff7b7b; --sp-line: #a8a8a8; }
   @media (prefers-color-scheme: light) { :root:where(:not([data-theme="dark"])) :is(#points, #unitConfig, #epaper) { --sp-bad: #b3191b; --sp-line: #6b6b6b; } }
   :root[data-theme="light"] :is(#points, #unitConfig, #epaper) { --sp-bad: #b3191b; --sp-line: #6b6b6b; }
   #points [hidden] { display: none !important; }
@@ -126,8 +216,31 @@
   @media (max-width: 620px) {
     .sp-basis { grid-template-columns: minmax(0, 1fr); }
   }
+  /* load-based points of a migrated Pi: the same rows, read only */
+  .sp-cover.uc-wait button { flex: none; } .sp-cover p { margin: 2px 0 0; max-width: 76ch; }
+  #spAt { color: var(--ink-2); font-size: 13px; margin: 10px 0 0; }
+  .sp-unit { margin-top: 18px; } .sp-unit h4 { margin: 0 0 10px; font-size: 15px; overflow-wrap: anywhere; } .sp-unit .uc-box { margin: 0; }
+  .sp-live .sp-row > .sp-no { margin-top: 0; } .sp-live .sp-name { padding-top: 0; }
+  .sp-v { min-width: 0; font-variant-numeric: tabular-nums; } .sp-v b { font-weight: 600; } .sp-v small { display: block; font-size: 12px; color: var(--ink-2); }
+  .sp-v > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  @media (max-width: 760px) {
+    .sp-live .sp-id + .sp-v { grid-column-start: 2; }
+    .sp-v > span { position: static; display: block; width: auto; height: auto; clip-path: none; white-space: normal; font-size: 12px; color: var(--ink-2); }
+  }
   #spRows { container-type: inline-size; }
   @container (max-width: 336px) { .sp-row :is(.sp-f:has(+ .sp-f), .sp-f + .sp-f) label { display: flex; align-items: flex-end; min-height: 2.8em; } }   /* the label beside it wraps here: keep both boxes level */
+  /* Dynamic settings: launch buttons, the editor and its review step */
+  .dy-top { margin-bottom: 14px; } .dy-top p { margin: 2px 0 0; max-width: 76ch; } .dy-top button { flex: none; }
+  .dy-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; font-size: 13px; }
+  .dy-tag { display: inline-block; margin-left: 6px; border: 1px solid var(--accent); border-radius: 999px; padding: 0 8px; font-size: 12px; font-weight: 600; }
+  .sp-uhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; margin-bottom: 10px; } .sp-uhead h4 { margin: 0; }
+  .sp-uhead small { color: var(--ink-2); font-size: 12px; }
+  #dySaid { font-size: 13px; margin-bottom: 12px; } #dySaid:empty { display: none; }
+  #spDyn h4 { margin: 0; font-size: 15px; overflow-wrap: anywhere; } #spDyn h4:focus { outline: none; }
+  #spDyn .sp-cover, #spDyn .uc-box { margin: 10px 0 0; } #spDyn .sp-how { margin-bottom: 14px; }
+  #spDyn .uc-head { margin: 0; } #spDyn .uc-part > .sp-basis { padding: 10px 0 0; } #spDyn .uc-part > .sp-hint { font-size: 13px; }
+  #spDyn .sp-live { margin-top: 14px; } #spDyn .sp-ack { margin-top: 4px; }
+  @media (max-width: 620px) { .dy-top button, .dy-acts button, #spDyn .sp-foot button { flex: 1 1 100%; } #spDyn .sp-foot [role] { flex-basis: 100%; } }
   @media (pointer: coarse) { #points button { min-height: 40px; } }
   /* Unit Configuration: names, codes and NUT IDs. Shares the error colours and form foot with Shutdown Points */
   #unitConfig [hidden] { display: none !important; }
@@ -213,12 +326,46 @@
   .rs-ask .uc-box { margin: 0 0 12px; } dialog.map.rs-ask .uc-box p { margin: 4px 0 0; }
   .rs-ask dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; margin: 0 0 12px; overflow-wrap: anywhere; } .rs-ask dt { color: var(--ink-2); } .rs-ask dd { margin: 0; }
   dialog.map.rs-ask label { display: flex; gap: 10px; align-items: flex-start; font-weight: 400; margin: 0; }
+  dialog.map.rs-ask label + label { margin-top: 10px; }
   dialog.map.rs-ask input { flex: none; width: 18px; height: 18px; min-height: 0; margin: 1px 0 0; padding: 0; accent-color: var(--accent); }
+  /* capacity of each battery pack */
+  .rt-lead { margin: 4px 0 0; color: var(--ink-2); max-width: 76ch; }
+  .rt-packs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 24px; margin-top: 12px; }
+  .rt-packs label { display: flex; align-items: center; gap: 10px; font-weight: 600; } .rt-packs span { flex: 0 0 48px; }
+  .rt-packs select { flex: 1; min-width: 0; padding: 8px 10px; } .rt-packs select[aria-invalid=true] { border-color: var(--sp-bad); }
+  .rt-ask dd b { font-weight: 700; }
+  .rt-packs small { display: block; margin: 4px 0 0 58px; color: var(--ink-2); font-size: 12px; } .rt-packs small.err { color: var(--sp-bad); }
+  .rt-bms, .rt .rs-note[data-t=proof] { margin-top: 12px; } .rt-bms.uc-box p { margin: 4px 0 0; max-width: 76ch; } .rt-bms button { margin-top: 10px; }
+  .rt-seen { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 18px; margin: 12px 0 0; } .rt-seen dt { color: var(--ink-2); } .rt-seen dd { margin: 0; font-variant-numeric: tabular-nums; }
+  .rt-raw { margin-top: 14px; border-top: 1px solid var(--grid); padding-top: 10px; } .rt-raw summary { cursor: pointer; color: var(--ink-2); font-weight: 600; } .rt-raw summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .rt-raw > div { overflow-x: auto; } .rt-raw table { margin-top: 8px; border-collapse: collapse; width: 100%; max-width: 640px; font-variant-numeric: tabular-nums; }
+  .rt-raw :is(th, td) { text-align: right; padding: 5px 8px; border-bottom: 1px solid var(--grid); font-size: 12px; white-space: nowrap; } .rt-raw :is(th, td):first-child { text-align: left; padding-left: 0; } .rt-raw th { color: var(--ink-2); font-weight: 600; }
   @media (max-width: 620px) {
+    .rt-packs { grid-template-columns: minmax(0, 1fr); }
+    .rt-raw th[scope=col] { white-space: normal; vertical-align: bottom; } .rt-raw :is(th, td) { padding: 5px 4px; } .rt-bms button { width: 100%; }
     .rs .sp-modes { display: flex; width: 100%; } .rs .sp-modes button { padding: 6px 4px; }
     .rs-btns button, .rs-foot button { flex: 1 1 100%; } .rs-foot > span { flex-basis: 100%; }
     .rs-ask .btns button { flex: 1 1 100%; }
   }
+  /* measured capacities and load-based points of a migrated unit, read only */
+  .cal dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 18px; margin: 12px 0 0; } .cal dt { color: var(--ink-2); } .cal dd { margin: 0; }
+  .cal small { display: block; color: var(--ink-2); font-size: 12px; }
+  @media (max-width: 620px) { .cal dl { grid-template-columns: minmax(0, 1fr); gap: 0; } .cal dd { margin-bottom: 8px; } }
+  /* optional capacity test */
+  .ct [data-c=sum] { display: block; color: var(--ink-2); margin-top: 2px; } .ct .rs-top > div { flex: 1 1 260px; min-width: 0; } .ct .rs-top b { font-size: 14px; }
+  .ct [data-c=body] { margin-top: 12px; } .ct ol { margin: 10px 0 0; padding-left: 20px; max-width: 76ch; } .ct li + li { margin-top: 4px; }
+  .ct dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 18px; margin: 12px 0 0; } .ct dt { color: var(--ink-2); } .ct dd { margin: 0; font-variant-numeric: tabular-nums; }
+  /* the one password NUT clients share */
+  .np-row { border-top: 1px solid var(--grid); margin-top: 18px; padding-top: 14px; font-size: 13px; }
+  .np-row .uc-map { margin-top: 0; } .np-row .uc-box { margin: 12px 0 0; } .np-row .rs-note { margin-top: 8px; }
+  dialog.map.np { width: 500px; } .np .uc-box { margin: 0 0 4px; } dialog.map.np .uc-box :is(p, ul) { margin: 4px 0 0; color: var(--ink); font-size: 13px; }
+  .np .uc-box ul { padding-left: 18px; } .np .uc-box li + li { margin-top: 2px; }
+  .np .np-in { display: flex; gap: 8px; } .np .np-in input { flex: 1; min-width: 0; } .np .np-in button { flex: none; min-width: 62px; }
+  .np input.np-pw { font-family: ui-monospace, Consolas, "DejaVu Sans Mono", monospace; }
+  dialog.map.np label.np-tick { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; font-weight: 400; margin: 14px 0 0; }
+  .np-tick + .sp-err + .np-tick { margin-top: 10px; }
+  dialog.map.np .np-tick input { flex: none; width: 18px; height: 18px; min-height: 0; margin: 1px 0 0; padding: 0; accent-color: var(--accent); }
+  @media (max-width: 620px) { .np .np-in { flex-wrap: wrap; } .np .np-in input { flex: 1 1 100%; } .np .np-in button, .np .btns button { flex: 1 1 0; } }
   /* E-paper Display (standalone Pi). Shares the status box and form foot with the cards above */
   #epaper [hidden] { display: none !important; }
   #epaper fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
@@ -231,15 +378,58 @@
   .ep-turn { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
   .ep-turn label { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; cursor: pointer; }
   .ep-turn label:has(:checked) { border-color: var(--accent); background: var(--surface-2); }
+  .ep-turn small.ep-h { grid-column: 1 / -1; font-size: 13px; } .ep-h b { display: block; color: var(--ink); } .ep-turn label small b { display: block; margin-top: 4px; }
   #epNote { margin: 14px 0 0; }
   @media (max-width: 620px) { .ep-turn { grid-template-columns: minmax(0, 1fr); } #epaper .sp-foot button { flex: 1 1 100%; } }
   @media (pointer: coarse) { #epaper button { min-height: 40px; } }
 </style>
 </head>
 <body>
-<header><div class="brand">Pecron NUT · Admin</div><div style="flex:1"></div><a href="/account" style="color:var(--accent)">Account</a>&nbsp;·&nbsp;<a href="/" style="color:var(--accent)">Back to dashboard</a></header>
+<header><div class="brand">Pecron NUT · Admin</div><div style="flex:1"></div><span class="ad-links"><a class="lk" href="/account">Account</a>&nbsp;·&nbsp;<a class="lk" href="/">Back to dashboard</a></span></header>
 <main>
-  <div class="card" id="fleet" style="display:none"></div>
+<div class="ad">
+<nav class="ad-nav" id="adNav" aria-label="Admin sections"><ul></ul></nav>
+<div class="ad-main">
+  <section class="ad-group" id="g-power" aria-labelledby="g-power-t" hidden>
+  <h2 id="g-power-t" tabindex="-1">Power</h2>
+  <div class="card" id="protection" style="display:none"></div>
+  <div class="card" id="points" style="display:none">
+    <h3><span>Shutdown Points</span> <small id="spState"></small></h3>
+    <div id="dySaid" class="sp-ok" role="status"></div>
+    <div id="spLoad" role="status">Loading shutdown points…</div>
+    <div id="spLive" class="sp-live" hidden>
+      <div class="sp-cover uc-wait"><div><b id="spKind">Load-based points, read only</b><p>The monitor calculates these points for each unit. On battery, the first point can change with the load. In practice mode, the Pi only logs what it would do. Check <a class="lk" href="#protection">Shutdown Protection</a> for the current mode.</p></div><button type="button" id="spRefresh" aria-label="Refresh shutdown points">Refresh</button></div>
+      <div id="dyAll" class="dy-acts" hidden></div>
+      <p id="spAt" role="status"></p>
+      <div id="spUnits"></div>
+    </div>
+    <form id="spDyn" novalidate autocomplete="off" aria-labelledby="dyTitle" hidden>
+      <div id="dyEdit"></div>
+      <div id="dyReview" hidden></div>
+      <div class="sp-foot"><button class="primary" id="dyGo">Review points</button><button type="button" id="dyBack">Cancel</button><button type="button" id="dyReset" hidden>Discard edits and reload</button><div id="dyMsg" role="status"></div></div>
+    </form>
+    <form id="spForm" novalidate autocomplete="off" hidden>
+      <div id="dyOffer" class="sp-cover uc-wait dy-top" hidden></div>
+      <div id="dyDraft" class="sp-cover uc-wait dy-top" hidden><div><b>Dynamic is still in use</b><p>These fixed points replace it only when you save them. Saving leaves protection disarmed, and practice has to be confirmed again.</p></div><button type="button" id="dyKeep">Keep Dynamic</button></div>
+      <fieldset id="spFields">
+      <div class="sp-cover"><b>Practice until protection is armed</b>Until then the Pi only records when it would have told each group to shut down. Once a unit is armed under <a class="lk" href="#protection">Shutdown Protection</a>, these points shut machines down and switch off AC.</div>
+      <p class="sp-about" id="spAbout"></p>
+      <div class="sp-basis" id="spBasis"></div>
+      <ul class="sp-how">
+        <li>Each point is saved as a fixed number of whole Wh. Runtime and battery % are other ways to enter or read the same point.</li>
+        <li><b>Runtime remaining</b> is the estimated minutes until the battery is empty, at the full load and 90&nbsp;% efficiency. It includes the reserve, so less of it is usable. Real runtime varies.</li>
+        <li><b>Battery %</b> is of the smallest unit's usable energy. <span id="spSoc"></span></li>
+      </ul>
+      <div aria-hidden="true"><div class="sp-scale" id="spScale"></div><div class="sp-ends"><span id="spFull"></span><span>Empty</span></div></div>
+      <div class="sp-row sp-heads" aria-hidden="true"><span></span><span>Group</span><span>Shut down at</span><span>Shutdown time required</span></div>
+      <div id="spRows"></div>
+      <div class="sp-ack"><label for="spAck"><input type="checkbox" id="spAck" aria-describedby="spAck-e"> <span>I understand these points rely on estimates. The energy left and the time left can both be wrong, and they change with load, temperature and battery age. Saving them doesn't arm protection.</span></label><div class="sp-err" id="spAck-e"></div></div>
+      <div class="sp-foot"><button class="primary" id="spSave">Save shutdown points</button><button type="button" id="spReset" hidden>Discard edits and reload</button><div id="spMsg" role="status"></div></div>
+    </fieldset></form>
+  </div>
+  </section>
+  <section class="ad-group" id="g-units" aria-labelledby="g-units-t" hidden>
+  <h2 id="g-units-t" tabindex="-1">Units</h2>
   <div class="card" id="unitConfig" style="display:none">
     <h3><span>Unit Configuration</span> <small id="ucState"></small></h3>
     <div id="ucLoad" role="status">Loading unit configuration…</div>
@@ -252,6 +442,11 @@
       </div>
       <div id="ucUnits"></div>
       <div class="sp-foot"><button class="primary" id="ucReview">Review changes</button><button type="button" id="ucUndo" hidden>Undo edits</button><div id="ucMsg" role="status"></div><button type="button" id="ucReload" hidden>Load the saved settings</button></div>
+      <div class="np-row" id="npRow" hidden>
+        <div class="uc-map"><div><b>NUT client password</b><p>Every NUT client signs in as the user “monitor” with one password, for all shutdown groups and all units on this Pi. The current password can't be shown here.</p></div><button type="button" id="npOpen" aria-describedby="npNote">Reset password…</button></div>
+        <p class="rs-note" id="npNote" role="status"></p><button type="button" id="npCheck" style="margin-top:8px" hidden>Check again</button>
+        <div class="uc-box good" id="npDone" role="status" tabindex="-1" hidden></div>
+      </div>
     </fieldset></form>
     <section id="ucPlan" aria-labelledby="ucPlanTitle" tabindex="-1" hidden>
       <div class="uc-head"><h4 id="ucPlanTitle">Review changes</h4><span class="muted">Nothing is saved yet</span></div>
@@ -262,32 +457,21 @@
     </section>
     <div id="ucSites" hidden></div>
   </div>
-  <div class="card" id="points" style="display:none">
-    <h3><span>Shutdown Points</span> <small id="spState"></small></h3>
-    <div id="spLoad" role="status">Loading shutdown points…</div>
-    <form id="spForm" novalidate autocomplete="off" hidden><fieldset id="spFields">
-      <div class="sp-cover"><b>Practice only</b>The Pi records when it would have told each group to shut down. It doesn't tell any machine to shut down, and it never switches power.</div>
-      <p class="sp-about" id="spAbout"></p>
-      <div class="sp-basis" id="spBasis"></div>
-      <ul class="sp-how">
-        <li>Each point is saved as a fixed number of whole Wh. Runtime and battery % are other ways to enter or read the same point.</li>
-        <li><b>Runtime remaining</b> is the estimated minutes until the battery is empty, at the full load and 90&nbsp;% efficiency. It includes the reserve, so less of it is usable. Real runtime varies.</li>
-        <li><b>Battery %</b> is of the smallest unit's usable energy. <span id="spSoc"></span></li>
-      </ul>
-      <div aria-hidden="true"><div class="sp-scale" id="spScale"></div><div class="sp-ends"><span id="spFull"></span><span>Empty</span></div></div>
-      <div class="sp-row sp-heads" aria-hidden="true"><span></span><span>Group</span><span>Shut down at</span><span>Shutdown time required</span></div>
-      <div id="spRows"></div>
-      <div class="sp-ack"><label for="spAck"><input type="checkbox" id="spAck" aria-describedby="spAck-e"> <span>I understand these points rely on estimates. The energy left and the time left can both be wrong, and they change with load, temperature and battery age. Saving them doesn't protect any machine.</span></label><div class="sp-err" id="spAck-e"></div></div>
-      <div class="sp-foot"><button class="primary" id="spSave">Save shutdown points</button><div id="spMsg" role="status"></div></div>
-    </fieldset></form>
-  </div>
   <div class="card" id="epaper" style="display:none">
     <h3><span>E-paper Display</span> <small>optional · one per Pi</small></h3>
     <div id="epLoad" role="status"></div>
     <div class="uc-box uc-wait" id="epBox" hidden><div role="status"><b id="epTitle"></b><p id="epText"></p></div><button type="button" id="epCheck">Check again</button></div>
     <form id="epForm" autocomplete="off" hidden><fieldset id="epFields">
       <label class="ep-on"><input type="checkbox" id="epOn" aria-describedby="epModel"> <span>Turn on the display<small id="epModel">Only for the Waveshare 3.97&nbsp;inch e-Paper HAT+, black and white, 800&nbsp;×&nbsp;480. Leave this off for any other display.</small></span></label>
-      <div class="ep-turn" id="epTurn" role="radiogroup" aria-label="Display rotation">
+      <div class="ep-turn" id="epLayout" role="radiogroup" aria-labelledby="epLayoutName" aria-describedby="epLayoutHint">
+        <small class="ep-h"><b id="epLayoutName">Layout</b><span id="epLayoutHint">For a Pi with one unit that uses RS485. With Bluetooth only, or with several units, the display uses a different layout. It never switches between these four by itself.</span></small>
+        <label><input type="radio" name="epLayout" value="current"><span>Current trends<small>Each pack's charging and discharging over the last hour, with its lowest cell and spread<b>Up to four packs. With more, only four show: the lowest cell first, then missing packs, then the widest spreads.</b></small></span></label>
+        <label><input type="radio" name="epLayout" value="cells"><span>Cell bars<small>Every cell's voltage as a bar, side by side for each pack<b>Up to four packs. With more, only four show: the lowest cell first, then missing packs, then the widest spreads.</b></small></span></label>
+        <label><input type="radio" name="epLayout" value="strips"><span>All-pack currents<small>A compact row for each pack: the last hour of charging and discharging, its lowest cell and spread<b>Up to seven packs</b></small></span></label>
+        <label><input type="radio" name="epLayout" value="voltages"><span>All-pack voltages<small>A compact row for each pack: every cell's voltage as a bar, its lowest cell and spread<b>Up to seven packs</b></small></span></label>
+      </div>
+      <div class="ep-turn" id="epTurn" role="radiogroup" aria-labelledby="epTurnName">
+        <small class="ep-h"><b id="epTurnName">Rotation</b></small>
         <label><input type="radio" name="epRotate" value="0"><span>Standard<small>The usual way up</small></span></label>
         <label><input type="radio" name="epRotate" value="180"><span>Rotated 180°<small>If the picture is upside down</small></span></label>
       </div>
@@ -295,52 +479,76 @@
       <div class="sp-foot"><button class="primary" id="epSave">Save display settings</button><div id="epMsg" role="status"></div></div>
     </fieldset></form>
   </div>
-  <div class="card">
-    <h3><span>Users</span> <small><input id="find" placeholder="Find user or email…" style="width:200px"></small></h3>
-    <div class="scroller"><table class="t striped" id="users"></table></div>
-    <h3 style="margin-top:16px">Add User</h3>
-    <div class="addrow">
-      <input id="nu" placeholder="Username" autocomplete="off" style="width:150px">
-      <input id="ne" placeholder="Email (required)" autocomplete="off" style="width:220px">
-      <input id="np" type="password" placeholder="Password (10+)" title="At least 10 characters" minlength="10" autocomplete="new-password" style="width:150px">
-      <label id="nglobal" style="display:none"><input type="checkbox" id="ng"> Global Admin</label>
-      <button class="primary" id="add">Add</button>
+  </section>
+  <section class="ad-group" id="g-links" aria-labelledby="g-links-t" hidden>
+  <h2 id="g-links-t" tabindex="-1">Connections</h2>
+  <div class="card" id="fleet" style="display:none"></div>
+  <div class="card" id="guest" style="display:none"></div>
+  </section>
+  <section class="ad-group" id="g-people" aria-labelledby="g-people-t" hidden>
+  <h2 id="g-people-t" tabindex="-1">People</h2>
+  <div class="card" id="userCard">
+    <h3><span>Users</span> <small><input id="find" class="find" type="search" aria-label="Find a user by name or email" placeholder="Find user or email…"></small></h3>
+    <div class="scroller stack"><table class="t striped" id="users"></table></div>
+    <div class="add">
+      <h4>Add User</h4>
+      <div class="addrow">
+        <div><label for="nu">Username</label><input id="nu" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+        <div><label for="ne">Email</label><input id="ne" type="email" placeholder="Email (required)" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+        <div><label for="np">Password</label><input id="np" type="password" placeholder="Password (10+)" title="At least 10 characters" minlength="10" autocomplete="new-password"></div>
+      </div>
+      <div class="addend"><label id="nglobal" style="display:none"><input type="checkbox" id="ng"> <span id="ngText">Dashboard Admin</span></label><button class="primary" id="add">Add</button></div>
     </div>
-    <div class="note">A new user has no site access until it's given under Site Access (a global admin has every site). Viewer &lt; operator (AC control, outage flags, acknowledge and mute alerts) &lt; admin (thresholds, users, alert settings) · 2FA is required for operators and admins. After a restore, anyone who had it must set it up again.</div>
-    <div id="msg" style="margin-top:8px"></div>
+    <div id="msg" class="say" role="status"></div>
+    <p class="note" id="adminNote"></p>
+    <p class="note">A new user has no site access until it's given under Site Access<span id="allSites"></span>. Viewer &lt; operator (AC control, outage flags, acknowledge and mute alerts) &lt; admin (protection, users, alert settings) · 2FA is required for operators and admins. After a restore, anyone who had it must set it up again.</p>
   </div>
   <div class="card" id="sessCard" style="display:none">
     <h3><span id="sessTitle">Sessions</span> <small>signing out ends that browser's access right away</small></h3>
-    <div class="scroller"><table id="sess"></table></div>
-    <div style="display:flex;gap:8px;margin-top:10px;align-items:center"><button id="sessAll">Sign out all their sessions</button><button id="sessClose">Close</button><span id="smsg"></span></div>
+    <div class="scroller stack"><table class="t striped" id="sess"></table></div>
+    <div class="addend sessend"><button id="sessAll">Sign out all their sessions</button><button id="sessClose">Close</button><span id="smsg" role="status"></span></div>
   </div>
-  <div class="card">
+  <div class="card" id="accessCard">
     <h3><span>Site Access</span> <small id="legend"></small></h3>
-    <div class="scroller"><table class="t striped" id="access"></table></div>
-    <div class="note">Each cell: the role at that site (— = no access), then the bell for that site's alert emails. The bell starts on for operators and admins, off for viewers; promoting turns it on, demoting leaves it. A grayed-out user has no email, so gets no alert emails (hover the name). Users can't turn their own alert emails off.</div>
-    <div id="amsg" style="margin-top:8px"></div>
+    <div class="scroller stack"><table class="t striped" id="access"></table></div>
+    <p class="note">Each cell: the role at that site (— = no access), then the bell for that site's alert emails. The bell starts on for operators and admins, off for viewers; promoting turns it on, demoting leaves it. A grayed-out user has no email, so gets no alert emails (hover the name). Users can't turn their own alert emails off.</p>
+    <p class="note" id="accessNote"></p>
+    <div id="amsg" class="say" role="status"></div>
   </div>
-  <div class="card">
+  </section>
+  <section class="ad-group" id="g-alerts" aria-labelledby="g-alerts-t" hidden>
+  <h2 id="g-alerts-t" tabindex="-1">Alerts</h2>
+  <div class="card" id="alertsCard">
     <h3><span>Site Alerts</span> <small>repeats stop once someone acknowledges · changes are logged</small></h3>
-    <div class="scroller"><table class="t striped" id="siteAlerts"></table></div>
-    <div class="note">Alert After: how long the grid must be out before alerts go out (shorter outages send nothing). Pushover repeats its emergency alert until someone acknowledges; email sends a reminder. Mute For… holds Pushover and email for maintenance. All sites share one Pushover delivery group.</div>
-    <div id="nmsg" style="margin-top:8px"></div>
+    <div class="scroller stack"><table class="t striped" id="siteAlerts"></table></div>
+    <p class="note">Alert After: how long the grid must be out before alerts go out (shorter outages send nothing). Pushover repeats its emergency alert until someone acknowledges; email sends a reminder. Mute For… holds Pushover and email for maintenance. All sites share one Pushover delivery group.</p>
+    <div id="nmsg" class="say" role="status"></div>
   </div>
-  <div class="card" id="channels" style="display:none;max-width:720px">
-    <h3><span>Alert Channels</span> <small>shared by all sites · global admins</small></h3>
+  <div class="card" id="channels" style="display:none">
+    <h3><span>Alert Channels</span> <small id="chanScope"></small></h3>
     <div id="notify"></div>
     <div class="akv" id="chan" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--grid)"></div>
   </div>
-  <div class="card"><h3><span>Audit Log</span> <small>who did what, newest first</small></h3><div class="scroller"><table class="t striped" id="audit"></table></div></div>
+  </section>
+  <section class="ad-group" id="g-log" aria-labelledby="g-log-t" hidden>
+  <h2 id="g-log-t" tabindex="-1">Activity</h2>
+  <div class="card" id="auditCard">
+    <h3><span>Audit Log</span> <small>who did what, newest first</small></h3>
+    <div class="scroller stack" id="auditBox" tabindex="0" role="region" aria-label="Audit log"><table class="t striped" id="audit"></table></div>
+  </div>
+  </section>
+</div>
+</div>
 </main>
 <script src="/static/sessions.js"></script>
 <script src="/static/alerts.js"></script>
 <script src="/static/notifications.js"></script>
 <script src="/static/fleet.js"></script>
+<script src="/static/protection.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const { esc, post } = PNUT_S;
-let POINTS = null, NOTIFY = null, FLEET = null, EMAIL_REQ = null, SESS_USER = null, USERS = [], ME_GLOBAL = false, SITES = [], ME = null, UC_ON = false, EP_ON = false;
+let POINTS = null, NOTIFY = null, FLEET = null, PROT = null, EMAIL_REQ = null, SESS_USER = null, USERS = [], ME_GLOBAL = false, SITES = [], ME = null, UC_ON = false, EP_ON = false;
 // Shortest password the server accepts: it fills this in when it serves the page; 10 when it doesn't.
 const PW_MIN = Number('__PNUT_PASSWORD_MIN__') || 10;
 const pwShort = p => [...p].length < PW_MIN ? `The password needs at least ${PW_MIN} characters.` : '';
@@ -354,17 +562,101 @@ async function err(r) { return (await r.json().catch(() => ({}))).error || `fail
 const uname = u => `<span class="uname" title="${esc(u.username)}${u.email ? '' : ' · No email: gets no alert emails until one is set under Users'}">${esc(u.username)}</span>${u.disabled ? ' <span class="muted">(disabled)</span>' : ''}`;
 const hm = t => new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
 
+// ---- Sections: the list only names cards that this user and this server have. A card's own title is its name in the list
+const AD_GROUPS = [...document.querySelectorAll('.ad-group')], AD_CARDS = [...document.querySelectorAll('.ad-group > .card')];
+const adShown = c => c.style.display !== 'none' && c.id !== 'sessCard', adName = c => c.querySelector('h3 span')?.textContent.trim() || '';
+let adHtml = '';
+function adDraw() {
+  const list = $('adNav').firstElementChild, html = AD_GROUPS.map(g => {
+    const cards = AD_CARDS.filter(c => c.parentNode === g && adShown(c) && adName(c)); g.hidden = !cards.length;
+    return cards.length ? `<li><a href="#${g.id}">${g.querySelector('h2').textContent}</a>${cards.length > 1 ? `<ul>${cards.map(c => `<li><a href="#${c.id}">${esc(adName(c))}</a></li>`).join('')}</ul>` : ''}</li>` : '';
+  }).join('');
+  if (html === adHtml) return;
+  const at = list.contains(document.activeElement) && document.activeElement.hash;
+  list.innerHTML = adHtml = html; if (at) list.querySelector(`a[href="${at}"]`)?.focus();
+  adSpy();
+}
+function adSpy() {                       // mark the section at the top of the window, or the last one at the end of the page
+  const shown = AD_GROUPS.filter(g => !g.hidden), end = innerHeight + scrollY >= document.documentElement.scrollHeight - 2;
+  const now = end && scrollY > 0 ? shown.at(-1) : shown.filter(g => g.getBoundingClientRect().top < 120).at(-1) || shown[0];
+  for (const a of document.querySelectorAll('#adNav > ul > li > a')) {
+    const on = a.hash === `#${now?.id}`; if (on === a.hasAttribute('aria-current')) continue;
+    if (on) { a.setAttribute('aria-current', 'true'); const n = $('adNav'), x = a.offsetLeft; if (n.scrollWidth > n.clientWidth) n.scrollLeft = x - (n.clientWidth - a.offsetWidth) / 2; } else a.removeAttribute('aria-current');
+  }
+}
+{
+  let due = 0; const soon = () => { due ||= requestAnimationFrame(() => { due = 0; adSpy(); }); };
+  addEventListener('scroll', soon, { passive: true }); addEventListener('resize', soon);
+  const watch = new MutationObserver(adDraw);
+  for (const c of AD_CARDS) { watch.observe(c, { attributes: true, attributeFilter: ['style'], childList: true }); }
+  // Cards load one by one, so a link to one of them (such as #channels) is kept in place until someone uses the page
+  if (location.hash.length > 1) {
+    const linked = () => { try { return $(decodeURIComponent(location.hash.slice(1))); } catch { return null; } };   // a mistyped address names no card
+    const stay = new ResizeObserver(() => { const t = linked(); if (t?.getClientRects().length) t.scrollIntoView(); });
+    const stop = () => { stay.disconnect(); for (const e of ['wheel', 'touchstart', 'pointerdown', 'keydown']) removeEventListener(e, stop, true); };
+    stay.observe(document.querySelector('.ad-main')); for (const e of ['wheel', 'touchstart', 'pointerdown', 'keydown']) addEventListener(e, stop, { capture: true, passive: true });
+    setTimeout(stop, 8000);
+  }
+  adDraw();
+}
+// On phones each cell shows its column's name: the first cell is the row's title, a cell without a column name takes the whole line.
+// So does a message in place of the rows
+function stack(id) {
+  const rows = [...$(id).rows], names = rows[0]?.querySelector('th') ? [...rows.shift().cells].map(c => c.dataset.l || c.textContent.trim()) : [];
+  for (const r of rows) [...r.cells].forEach((c, i) => {
+    const name = c.colSpan === 1 && names[i], head = !!name && i === 0 && id !== 'audit';
+    c.classList.toggle('head', head); c.classList.toggle('full', !name); if (!name) return;
+    c.dataset.l = name;
+    if (!head && c.childNodes.length > 1) { const all = document.createElement('span'); all.append(...c.childNodes); c.append(all); }   // one value beside the name
+  });
+}
+
+// ---- The top admin role (global_admin). The same flag means this Pi only on a Pi, and every site here on a central dashboard.
+// local_pi comes from /api/users. A server that doesn't send it gets names that claim neither, and a column title no wider than the others (its label is still the full name)
+const ADMIN_ROLE = {
+  pi: { name: 'Pi admin', head: 'Pi<br>Admin', add: 'Pi Admin (this Pi only)', scope: 'this Pi only',
+    tip: 'Pi admin: manages Pecron NUT settings and accounts on this Pi only. No central dashboard or other Pi access, even in Hybrid',
+    note: 'Pi admins manage Pecron NUT settings and accounts on this Pi only. This gives no access to a central dashboard or any other Pi, even in Hybrid. Site admins have the Admin role under Site Access. They can\'t change unit settings, shutdown points, alert channels or Pi admin accounts.',
+    all: ' (a Pi admin already has it on this Pi)', channels: 'this Pi only · Pi admins',
+    access: 'These roles apply on this Pi only. They give no access to a central dashboard or any other Pi, even in Hybrid.',
+    grant: n => `Make ${n} a Pi admin? They can manage Pecron NUT settings and accounts on this Pi only, and site admins can no longer change their account.\n\nThis gives no access to a central dashboard or any other Pi, even in Hybrid.`,
+    revoke: n => `Remove Pi admin from ${n}? They keep only their role under Site Access on this Pi.\n\nThis changes nothing on a central dashboard or any other Pi.` },
+  central: { name: 'Global admin', head: 'Global<br>Admin', add: 'Global Admin (every site on this central dashboard)', scope: 'every site on this central dashboard',
+    tip: 'Global admin: manages every site on this central dashboard, including new sites. Creates no Pi sign-in',
+    note: 'Global admins manage every site on this central dashboard, including new sites. This creates no Pi sign-in. Site admins have the Admin role under Site Access and manage only those sites. They can\'t change global admin accounts.',
+    all: ' (a global admin has every site)', channels: 'shared by all sites on this central dashboard · global admins',
+    access: 'These roles apply on this central dashboard only. They create no Pi sign-in.',
+    grant: n => `Make ${n} a global admin? They can manage every site on this central dashboard, including new sites, and site admins can no longer change their account.\n\nThis creates no Pi sign-in.`,
+    revoke: n => `Remove global admin from ${n}? They keep only their per-site roles on this central dashboard.\n\nThis changes no Pi sign-in.` },
+  unknown: { name: 'Dashboard admin', head: 'Full<br>Admin', add: 'Dashboard Admin (this dashboard only)', scope: 'this dashboard only',
+    tip: 'Dashboard admin: manages every site on this dashboard, including new sites',
+    note: 'Dashboard admins manage every site on this dashboard, including new sites. Site admins have the Admin role under Site Access and manage only those sites. They can\'t change dashboard admin accounts.',
+    all: ' (a dashboard admin has every site)', channels: 'shared by all sites on this dashboard · dashboard admins',
+    access: 'These roles apply on this dashboard only.',
+    grant: n => `Make ${n} a dashboard admin? They can manage every site on this dashboard, including new sites, and site admins can no longer change their account.`,
+    revoke: n => `Remove dashboard admin from ${n}? They keep only their per-site roles on this dashboard.` },
+};
+let AR = ADMIN_ROLE.unknown;
+const arMid = () => AR === ADMIN_ROLE.pi ? AR.name : AR.name.toLowerCase();   // mid-sentence
+function adminRole(local) {              // words only: the Add User boxes keep what was typed
+  AR = local === true ? ADMIN_ROLE.pi : local === false ? ADMIN_ROLE.central : ADMIN_ROLE.unknown;
+  for (const [id, text] of [['ngText', AR.add], ['adminNote', AR.note], ['allSites', AR.all], ['accessNote', AR.access], ['chanScope', AR.channels]]) $(id).textContent = text;
+  $('nglobal').title = AR.tip;
+}
+adminRole();
+
 async function load() {
   const named = ucNamed;
   const r = await fetch('/api/users'); if (r.status === 401) return location.href = '/login'; if (!r.ok) { document.querySelector('main').textContent = 'Admins only.'; return; }
-  const d = await r.json(); SITES = d.sites; USERS = d.users; ME_GLOBAL = d.me_global;
+  const d = await r.json(); SITES = d.sites; USERS = d.users; ME_GLOBAL = d.me_global; adminRole(d.local_pi);
   ME = ME || await (await fetch('/api/me')).json();
   emailRule(ME.email_required); drawUsers(); drawAccess(); if (named !== ucNamed) ucLabels();
   if (ME_GLOBAL && !NOTIFY) {
     $('channels').style.display = '';
-    NOTIFY = PNUT_NOTIFY.mount($('notify'), { onChange: d => { if (d && emailRule(d.email_required)) drawUsers(); if (d) { loadNotify(); loadAudit(); } } });
+    NOTIFY = PNUT_NOTIFY.mount($('notify'), { onChange: d => { if (d && emailRule(d.email_required)) drawUsers(); if (d) { loadNotify(); loadAudit(); FLEET?.reload(); } } });
   } else NOTIFY?.reload();
-  if (ME_GLOBAL && !FLEET) FLEET = window.PNUT_FLEET?.mount($('fleet'), { onChange: loadAudit });
+  if (ME_GLOBAL && !FLEET) FLEET = window.PNUT_FLEET?.mount($('fleet'), { channels: () => NOTIFY?.data, recipients: NOTIFY?.recipients, onChange: () => { loadAudit(); NOTIFY?.reload(); } });   // the channels then refresh Site Alerts
+  if (!PROT && window.PNUT_PROTECTION) { PROT = PNUT_PROTECTION.mount($('protection')); if (ME_GLOBAL) PNUT_GUEST.mount($('guest')); }
   $('nglobal').style.display = ME_GLOBAL ? '' : 'none';
   if (ME_GLOBAL && ME.nut_points === true && !POINTS) { POINTS = true; $('points').style.display = ''; loadPoints(); }
   if ((ME.unit_config === true || ME.unit_inventory === true) && !UC_ON) { UC_ON = true; $('unitConfig').style.display = ''; loadUnitConfig(); }
@@ -383,26 +675,26 @@ function emailRule(required) {
 function drawUsers() {
   const need = u => Object.values(u.roles).some(x => x === 'operator' || x === 'admin');
   const tfa = u => u.twofa ? '<span class="pill" style="background:var(--good)">On</span>' : need(u) || u.reenroll === true ? `<span class="pill" style="background:var(--warning);color:#1a1a1a" title="${need(u) ? 'Required for this role: they set it up at their next sign-in' : 'Had two-factor sign-in before the restore: they set it up again at their next sign-in'}">Needed</span>` : '<span class="muted">Off</span>';
-  const g = u => `<td class="gc"><input type="checkbox" data-global="1" ${u.global_admin ? 'checked' : ''} ${ME_GLOBAL ? '' : 'disabled'} title="${ME_GLOBAL ? 'Global admin: admin on every site, including new ones' : 'Only a global admin can change this'}"></td>`;
-  const email = u => u.manage ? `<input class="e${u.email || !EMAIL_REQ ? '' : ' need'}" data-email="1" value="${esc(u.email || '')}" placeholder="${EMAIL_REQ ? 'Email needed for alerts' : 'Email (optional)'}">` : `<span class="muted">${esc(u.email || '—')}</span>`;
+  const g = u => `<td class="gc"><input type="checkbox" data-global="1" aria-label="${AR.name}, ${AR.scope}: ${esc(u.username)}" ${u.global_admin ? 'checked' : ''} ${ME_GLOBAL ? '' : 'disabled'} title="${AR.tip}${ME_GLOBAL ? '' : `. Only a ${arMid()} can change this`}"></td>`;
+  const email = u => u.manage ? `<input class="e${u.email || !EMAIL_REQ ? '' : ' need'}" data-email="1" aria-label="Email of ${esc(u.username)}" value="${esc(u.email || '')}" placeholder="${EMAIL_REQ ? 'Email needed for alerts' : 'Email (optional)'}">` : `<span class="muted">${esc(u.email || '—')}</span>`;
   const acts = u => u.manage ? `<div class="acts"><button data-a="pw">Reset Password</button>${u.twofa ? '<button data-a="tfa">Reset 2FA</button>' : ''}<button data-a="dis">${u.disabled ? 'Enable' : 'Disable'}</button>${u.disabled && ME_GLOBAL ? '<button data-a="del" class="danger">Delete…</button>' : ''}</div>`
-    : `<span class="muted" title="Password, 2FA, sessions and disabling are managed by a global admin or an admin of all their sites">${u.global_admin ? 'Global admin' : 'Also on other sites'}: managed elsewhere</span>`;
-  $('users').innerHTML = `<tr><th>User</th><th>Email</th><th class="gh" title="Admin on every site, including new ones; only global admins can change it">Global<br>Admin</th><th>2FA</th><th class="num">Sessions</th><th></th></tr>` +
+    : `<span class="muted" title="${u.global_admin ? `Only a ${arMid()} can manage this account's password, 2FA and sessions, or disable it` : `Password, 2FA, sessions and disabling are managed by a ${arMid()} or an admin of all their sites`}">${u.global_admin ? `${AR.name}: managed by ${arMid()}s` : 'Also on other sites: managed elsewhere'}</span>`;
+  $('users').innerHTML = `<tr><th>User</th><th>Email</th><th class="gh" data-l="${AR.name}" aria-label="${AR.name}" title="${AR.tip}. Only a ${arMid()} can change this">${AR.head}</th><th>2FA</th><th class="num">Sessions</th><th></th></tr>` +
     USERS.map(u => `<tr data-id="${u.id}" data-find="${esc((u.username + ' ' + (u.email || '')).toLowerCase())}"><td>${uname(u)}${u.other_sites ? ` <span class="muted">+${u.other_sites} other site${u.other_sites > 1 ? 's' : ''}</span>` : ''}</td><td>${email(u)}</td>${g(u)}
       <td>${tfa(u)}</td><td class="num">${u.manage ? `<a href="#" data-a="sess" class="lk">${u.sessions}</a>` : u.sessions}</td><td>${acts(u)}</td></tr>`).join('');
-  filter();
+  stack('users'); filter();
 }
 // ---- Site Access: role and alert emails per site
 function drawAccess() {
   $('legend').innerHTML = `<span class="bell on demo">${BELL}</span> alert emails on · <span class="bell demo">${BELL}</span> off · click to change`;
   const cell = (u, s) => {
     const role = u.roles[s.id], on = !!(u.alerts || {})[s.id];
-    if (u.global_admin) return `<td><div class="cell2"><span class="role fixed">Admin (Global)</span>${bell(on, `data-bell="${s.id}"`, false, !ME_GLOBAL)}</div></td>`;
-    return `<td><div class="cell2"><select class="role" data-site="${esc(s.id)}">${ROLES.map(r => `<option value="${r}" ${r === (role || 'none') ? 'selected' : ''}>${ROLE_LABEL[r]}</option>`).join('')}</select>${bell(on, `data-bell="${s.id}"`, !role)}</div></td>`;
+    if (u.global_admin) return `<td><div class="cell2"><span class="role fixed" title="${AR.tip}. Change it under Users">${AR.name}</span>${bell(on, `data-bell="${s.id}"`, false, !ME_GLOBAL)}</div></td>`;
+    return `<td><div class="cell2"><select class="role" data-site="${esc(s.id)}" aria-label="Role of ${esc(u.username)} at ${esc(s.name)}">${ROLES.map(r => `<option value="${r}" ${r === (role || 'none') ? 'selected' : ''}>${ROLE_LABEL[r]}</option>`).join('')}</select>${bell(on, `data-bell="${s.id}"`, !role)}</div></td>`;
   };
   $('access').innerHTML = `<tr><th>User</th>${SITES.map(s => `<th>${esc(s.name)}</th>`).join('')}</tr>` +
     USERS.map(u => `<tr data-id="${u.id}" class="${u.email ? '' : 'noemail'}" data-find="${esc((u.username + ' ' + (u.email || '')).toLowerCase())}"><td>${uname(u)}</td>${SITES.map(s => cell(u, s)).join('')}</tr>`).join('');
-  filter();
+  stack('access'); filter();
 }
 function filter() {
   const q = $('find').value.trim().toLowerCase();
@@ -414,7 +706,7 @@ $('users').onchange = async e => {
   const tr = e.target.closest('tr'), u = USERS.find(x => String(x.id) === tr.dataset.id);
   if (e.target.dataset.global) {
     const on = e.target.checked;
-    if (!confirm(on ? `Make ${u.username} a global admin? They become admin on every site (also new ones) and site admins can no longer change their account.` : `Remove global admin from ${u.username}? They keep only their per-site roles.`)) { e.target.checked = !on; return; }
+    if (!confirm(on ? AR.grant(u.username) : AR.revoke(u.username))) { e.target.checked = !on; return; }
     const r = await post(`/api/users/${tr.dataset.id}`, { global_admin: on });
     say('msg', r.ok ? 'Saved.' : await err(r), r.ok); return load();
   }
@@ -439,7 +731,7 @@ async function showSess(id) {
   const u = USERS.find(x => String(x.id) === String(id)); if (!u) return;
   const r = await fetch(`/api/users/${id}/sessions`); if (!r.ok) return;
   $('sessCard').style.display = ''; $('sessTitle').textContent = `Sessions of ${u.username}`;
-  $('sess').innerHTML = PNUT_S.table(await r.json(), { admin: true });
+  $('sess').innerHTML = PNUT_S.table(await r.json(), { admin: true }); stack('sess');
 }
 $('sess').onclick = async e => {
   const b = e.target.closest('[data-end]'); if (!b) return;
@@ -505,12 +797,12 @@ $('add').onclick = async () => {
   const body = { username: $('nu').value, email: $('ne').value.trim(), password: $('np').value, roles: {} };
   if (ME_GLOBAL && $('ng').checked) body.global_admin = true;
   const r = await post('/api/users', body);
-  say('msg', r.ok ? 'User added. Give them site access under Site Access.' : await err(r), r.ok);
+  say('msg', r.ok ? body.global_admin ? `User added as a ${arMid()} (${AR.scope}).` : 'User added. Give them site access under Site Access.' : await err(r), r.ok);
   if (r.ok) { $('nu').value = ''; $('ne').value = ''; $('np').value = ''; $('ng').checked = false; }
   load();
 };
 
-// ---- Shutdown Points: practice only, on a standalone Pi set up with NUT. One list of groups for every unit.
+// ---- Shutdown Points: one list of groups for every unit on a standalone Pi set up with NUT, or the load-based points the monitor calculates.
 const spNum = n => Number(n).toLocaleString('en-US');
 const spField = (id, label, unit, hint = '') => `<div class="sp-f"><label for="${id}">${label}</label><div class="sp-in"><input id="${id}" inputmode="numeric" maxlength="7" aria-describedby="${id}-h ${id}-e"><span id="${id}-u">${unit}</span></div><div class="sp-hint" id="${id}-h">${hint}</div><div class="sp-err" id="${id}-e"></div></div>`;
 // Every point is a whole number of Wh. The other two units only convert it, so changing units never changes it.
@@ -572,20 +864,114 @@ async function spCall(body) {            // throws with .answered when the serve
   const r = body ? await post('/api/setup/points', body) : await fetch('/api/setup/points');
   if (r.status === 401) { location.href = '/login'; throw Error('Sign in again.'); }
   const d = await r.json().catch(() => null);
-  if (!r.ok || !Array.isArray(d?.groups)) throw Object.assign(Error(typeof d?.error === 'string' && d.error || `The request failed (${r.status}).`), { answered: !r.ok });
+  if (!r.ok || !(Array.isArray(d?.groups) || (!body && d?.kind === 'load_based' && Array.isArray(d.units) && d.units.length))) throw Object.assign(Error(typeof d?.error === 'string' && d.error || `The request failed (${r.status}).`), { answered: !r.ok, status: r.ok ? 0 : r.status });
   return d;
 }
+// After an unclear or outdated save, nothing on the form can be sent again until the saved points are loaded
+let spHeld = false;
+function spHold(on) {
+  if (spHeld && !on) $('spMsg').textContent = '';
+  spHeld = on; $('spSave').disabled = on; $('spReset').hidden = !on; if (on) $('dyOffer').hidden = $('dyDraft').hidden = true;
+}
+$('spReset').onclick = () => { spHold(false); dyShut(); $('spForm').hidden = true; POINTS = true; loadPoints(); ucMapSoon(); };
+let spSeq = 0;
+// Saved settings the monitor isn't using yet: ask again quietly a few times, then leave it to Refresh. Never while an editor is open
+let SP_WAITS = [2000, 3000, 5000, 5000, 10000, 10000, 15000, 15000, 30000, 30000], spTries = 0, spTimer = 0;
+const spPending = u => u.pending === true && !u.plan, spWatching = () => POINTS?.kind === 'load_based' && !DY && !DY_DRAFT && !$('spLive').hidden;
+function spNext() {
+  clearTimeout(spTimer); if (!spWatching() || !POINTS.units.some(spPending)) return;
+  if (spTries < SP_WAITS.length) spTimer = setTimeout(spPoll, SP_WAITS[spTries]);
+  else $('spAt').textContent = 'Still waiting for the monitor to use the saved settings. Use Refresh to check again.';
+}
+async function spPoll() {
+  if (!spWatching()) return;
+  if (document.hidden) { spTimer = setTimeout(spPoll, 5000); return; }   // no requests from a page nobody sees
+  const seq = spSeq, was = POINTS; spTries++;
+  let d = null; try { d = await spCall(); } catch (x) { /* the monitor may be restarting: try again later */ }
+  if (seq !== spSeq || was !== POINTS || !spWatching()) return;   // a refresh, an editor or a save took over
+  if (d && d.kind !== 'load_based') return spTake(d);
+  if (d && JSON.stringify(d) !== JSON.stringify(was)) {
+    const at = $('spUnits').contains(document.activeElement) ? document.activeElement.dataset.dyOpen : null;
+    spLive(d); if (dyDone) dyDraw();
+    if (at) [...$('spUnits').querySelectorAll('[data-dy-open]')].find(b => b.dataset.dyOpen === at)?.focus();
+  } else spNext();
+}
 async function loadPoints() {
-  const l = $('spLoad'); l.className = ''; l.textContent = 'Loading shutdown points…';
-  try { spFill(await spCall()); l.hidden = true; $('spForm').hidden = false; spDraw(); }
-  catch (x) {
+  const seq = ++spSeq, l = $('spLoad'), live = !$('spLive').hidden, focused = $('points').contains(document.activeElement);
+  const refocus = id => { const at = document.activeElement; if (focused && (at === document.body || $('points').contains(at))) $(id)?.focus(); };
+  if (DY || DY_DRAFT) { dyShut(); $('spForm').hidden = $('spLive').hidden = true; POINTS = true; }
+  clearTimeout(spTimer); spTries = 0;
+  l.className = ''; l.textContent = 'Loading shutdown points…'; l.hidden = live;
+  if (live) {                            // earlier readings go at once, so none outlives a failed or unanswered refresh
+    const u = $('spUnits'); u.style.minHeight = `${u.offsetHeight}px`; u.innerHTML = ''; $('spAt').textContent = 'Refreshing…'; $('dyAll').hidden = true; POINTS = true;
+  }
+  try {
+    const d = await spCall(); if (seq !== spSeq) return;   // a newer request answers for this one
+    spTake(d); l.hidden = true; if (d.kind === 'load_based') refocus('spRefresh');
+  } catch (x) {
+    if (seq !== spSeq) return;
+    $('spLive').hidden = true; if (live) $('spState').textContent = ''; l.hidden = false;
     l.className = 'sp-bad'; l.textContent = (x.answered ? x.message : "The shutdown points didn't load.") + ' ';
     const b = document.createElement('button'); b.type = 'button'; b.id = 'spRetry'; b.textContent = 'Try again'; b.onclick = loadPoints; l.append(b);
+    refocus('spRetry');
   }
+}
+function spTake(d) {
+  const live = d.kind === 'load_based';
+  dyShut(); $('spLive').hidden = !live; $('spForm').hidden = live;
+  if (live) spLive(d); else spFill(d);
+  dyLoad();
+}
+// One unit's plan as rows of [badge, name, detail, [label, value, note], [label, value, note]]. Throws when a number it needs is missing.
+function spPlan(p) {
+  const good = v => typeof v === 'number' && Number.isFinite(v) && v >= 0, wh = v => { if (!good(v)) throw Error(); return `${spNum(v)}\u00a0Wh`; };
+  const min = v => good(v) ? `${spNum(v)}\u00a0min` : 'Not reported';
+  const cell = v => good(v) && v > 0 ? `or a cell at ${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 3 })}\u00a0V` : '';
+  if (!Array.isArray(p.groups) || !p.groups.length) throw Error();
+  return [...p.groups.map((g, i) => {
+    const name = g.label || g.name; if (!name) throw Error();
+    return [i + 1, name, i ? '' : 'Can change with the load on battery', ['Shut down at', wh(g.wh), cell(g.backup_cell_v)], ['Shutdown time required', min(g.shutdown_min), '']];
+  }), ['R', 'Reserve', 'AC cutoff when armed', ['Turn off AC at', wh(p.cut_wh), cell(p.cut_cell_v)]],
+  ['', 'Recovery wait', 'Before AC can be turned back on', ['Time required', min(p.restore_min), 'of stable grid power']]];
+}
+const spPlanRows = rows => `<div class="sp-row sp-heads" aria-hidden="true"><span></span><span>Group</span><span>Shut down at</span><span>Shutdown time required</span></div>` +
+  rows.map(([no, name, small, ...v]) => `<div class="sp-row" role="group" aria-label="${esc(name)}">${no ? `<span class="sp-no${no === 'R' ? ' sp-r' : ''}" aria-hidden="true">${no}</span>` : '<span></span>'}<div class="sp-id"><div class="sp-name">${esc(name)}${small ? `<small>${small}</small>` : ''}</div></div>${
+    v.map(x => x ? `<div class="sp-v"><span>${x[0]}</span><b>${x[1]}</b>${x[2] ? `<small>${x[2]}</small>` : ''}</div>` : '').join('')}</div>`).join('');
+function spLive(d) {
+  POINTS = d;
+  let gone = 0; const waits = d.units.filter(spPending).length;
+  const html = d.units.map((u, i) => {
+    let rows = null; try { if (u.plan) rows = spPlan(u.plan); } catch (x) { }
+    if (!rows && !spPending(u)) gone++;
+    return `<section class="sp-unit" aria-labelledby="spUnit${i}"><div class="sp-uhead"><h4 id="spUnit${i}">${esc(u.name || u.id)}</h4><span data-dy="${i}"></span></div>${rows
+      ? spPlanRows(rows)
+      : spPending(u) ? `<div class="uc-box"><b>Waiting for the monitor</b><p>The settings are saved, but the monitor isn't using them yet. Its new points appear here once it does.</p></div>`
+      : `<div class="uc-box warn"><b>Points unavailable</b><p>The monitor has no current points for this unit. It may be starting or waiting for a fresh reading. Wait a moment, then refresh.</p></div>`}</section>`;
+  }).join('');
+  $('spUnits').innerHTML = html; $('spUnits').style.minHeight = '';
+  const at = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+  $('spAt').textContent = waits ? `Checked at ${at}. Waiting for ${waits} of ${d.units.length} units. This page checks again by itself for a while.${gone ? ` ${gone} of ${d.units.length} units unavailable.` : ''}` : gone === d.units.length ? `Checked at ${at}. No current points.` : `Read at ${at}. Refresh for newer points.${gone ? ` ${gone} of ${d.units.length} units unavailable.` : ''}`;
+  spNext();
+}
+$('spRefresh').onclick = () => { $('dySaid').textContent = ''; loadPoints(); };
+function spDirty() {                    // anything typed, ticked or being saved that a reload would drop
+  const was = { spReserve: POINTS.reserve_wh ?? null, ...Object.fromEntries(POINTS.groups.map((g, i) => [`spWh${i}`, g.wh ?? null])) }, box = (id, v) => $(id).value.trim() !== String(v ?? '');
+  return spHeld || $('spFields').disabled || $('spAck').checked || box('spLoadW', POINTS.full_load_w) || box('spMargin', POINTS.margin_pct) || POINTS.groups.some((g, i) => box(`spMin${i}`, g.shutdown_min)) ||
+    Object.entries(spPts).some(([id, p]) => p.wh !== was[id] || (p.typed && p.wh === null && $(id).value.trim() !== ''));
+}
+async function spReload() {              // the saved setup behind the points changed. Edits stay. Returns what to tell the user when the card still shows the earlier setup
+  if (!POINTS) return '';
+  if (DY ? dyDirty() : DY_DRAFT && spDirty()) return dyStale();
+  if (DY) { await loadPoints(); return $('spRetry') ? " Shutdown Points didn't refresh. Use Try again on that card." : ''; }
+  if (!POINTS.groups) { const live = !$('spLive').hidden; await loadPoints(); return live && $('spRetry') ? " Shutdown Points didn't refresh. Use Try again on that card." : ''; }
+  const edits = ' Shutdown Points has unsaved edits, so it may show the earlier capacity. Save them or reload the page.';
+  if (spDirty()) { dyLoad(); return edits; }
+  try { const d = await spCall(); if (DY || spDirty()) return edits; spTake(d); return ''; }
+  catch (x) { return " Shutdown Points didn't refresh. Reload the page to see the current setup."; }
 }
 function spFill(d) {
   POINTS = d;
-  $('spState').textContent = d.configured ? 'practice only · saved' : 'practice only · not set yet';
+  spHold(false); $('spState').textContent = DY_DRAFT ? 'dynamic in use' : d.configured ? 'saved' : 'not set yet';
   $('spAbout').textContent = `Groups would shut down in this order as the battery runs down. The same points apply to each unit separately. Set them for the smallest unit, which has ${spNum(d.capacity_wh)}\u00a0Wh of usable energy when full.`;
   $('spFull').textContent = `Full · ${spNum(d.capacity_wh)}\u00a0Wh`;
   const row = (id, name, small, badge, cls, label, more, attrs) => `<div class="sp-row" role="group" aria-labelledby="${name[0]}"${attrs}><span class="sp-no${cls}" aria-hidden="true">${badge}</span><div class="sp-id"><div class="sp-name" id="${name[0]}">${esc(name[1])}${small}</div>${spModes(id, name[1])}</div>${spField(id, label, 'Wh')}${more}</div>`;
@@ -655,25 +1041,216 @@ function spCollect() {
 const spSay = (text, ok) => { $('spMsg').className = ok ? 'sp-ok' : 'sp-bad'; $('spMsg').textContent = text; };
 $('spForm').oninput = e => {
   const i = e.target; if (!i.id) return;
-  spUnfail(i.id); $('spMsg').textContent = '';
+  spUnfail(i.id); if (!spHeld) $('spMsg').textContent = '';
   if (i.id === 'spLoadW') spLoadChanged(); else if (spPts[i.id]) spType(i.id);
   if (i.id !== 'spAck') spDraw();
 };
 $('spForm').onclick = e => {
   const b = e.target.closest('[data-mode]'); if (!b) return;
-  $('spMsg').textContent = ''; spSwitch(b.parentElement.id.replace(/-mode$/, ''), b.dataset.mode);
+  if (!spHeld) $('spMsg').textContent = ''; spSwitch(b.parentElement.id.replace(/-mode$/, ''), b.dataset.mode);
 };
 $('spForm').onsubmit = async e => {
-  e.preventDefault(); if ($('spFields').disabled) return;
+  e.preventDefault(); if ($('spFields').disabled || spHeld) return;
   const body = spCollect();
   if (!body) { spSay('Not saved. Check the marked fields.', false); return $('spForm').querySelector('[aria-invalid]').focus(); }
+  if (DY_DRAFT) body.dynamic_revision = DY_DRAFT;
   spSay('Saving…', true); $('spFields').disabled = true;
   try {
-    spFill(await spCall(body));
+    const d = await spCall(body), switched = !!DY_DRAFT;
+    dyShut(); spFill(d); dyLoad(); if (switched) PROT?.reload();
     spSay('Saved. The Pi starts using these points by itself when grid power is on and nothing is in progress. After an outage, that can wait until recovery finishes.', true);
     loadAudit();
-  } catch (x) { spSay(x.answered ? `Not saved. ${x.message}` : "No clear answer, so these points may or may not be saved. Reload the page to check.", false); }
-  finally { $('spFields').disabled = false; $('spSave').focus(); }
+  } catch (x) {
+    const refused = x.answered && x.status < 500, old = x.status === 409;
+    if (!refused || old) spHold(true);
+    if (!refused) $('spState').textContent = 'save not confirmed';
+    spSay(refused ? `Not saved. ${x.message}${old ? ' Reload before you try again.' : ''}` : `${x.answered ? `${x.message} ` : ''}No clear answer, so these points may or may not be saved. Reload to check before you try again.`, false);
+  } finally { $('spFields').disabled = false; $(spHeld ? 'spReset' : 'spSave').focus(); }
+};
+
+// Dynamic: load-based settings behind the points above, one editor per migrated unit or one ('*') for every unit of an ordinary Pi.
+// The monitor calculates the points. This page only checks the entries, shows its answer and saves exactly what was reviewed.
+//   DYN       the editors, null while unknown or where this Pi has none
+//   DY        the open editor: { e, was: text shown at the start, sent: the reviewed values, busy, drop, block: why it can't be sent until a reload }
+//   DY_DRAFT  the Dynamic revision that fixed points now being entered would replace
+let DYN = null, DY = null, DY_DRAFT = '', dySeq = 0, dyAsk = 0, dyDone = false, dyFailed = false;
+const DY_NEED = {                        // whole numbers, from and to. Reserve is also limited by the capacity
+  full_load_w: [1, 3600], network_load_w: [1, 3600], hold_min: [1, 10080], first_min: [1, 120], second_min: [1, 120], lead_min: [1, 1440], reserve_wh: [1, Infinity], restore_min: [1, 1440], margin_pct: [1, 50] };
+const DY_CELL = ['reserve_cell_v', 'first_cell_v', 'second_cell_v'], dyVolt = v => v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 3 });
+const dyFor = id => DYN?.find(e => e.id === id);
+async function dyCall(body) {            // throws with .status when the server answered
+  const r = body ? await post('/api/setup/dynamic', body) : await fetch('/api/setup/dynamic');
+  if (r.status === 401) { location.href = '/login'; throw Error('Sign in again.'); }
+  const d = await r.json().catch(() => null);
+  if (!r.ok) throw Object.assign(Error(typeof d?.error === 'string' && d.error || `The request failed (${r.status}).`), { status: r.status });
+  return d;
+}
+async function dyLoad() {
+  const seq = ++dySeq; DYN = null; dyDone = false; $('dyOffer').hidden = $('dyAll').hidden = true;
+  let failed = false;
+  try {
+    const d = await dyCall(); if (seq !== dySeq) return;
+    if (!Array.isArray(d?.editors) || !d.editors.every(e => typeof e?.id === 'string' && e.values && Array.isArray(e.labels) && e.labels.length === 2)) throw Error();
+    DYN = d.editors;
+  } catch (x) { if (seq !== dySeq) return; failed = x.status !== 404 && x.status !== 403; }   // 404: a Pi without this editor
+  dyDone = true; dyFailed = failed; dyDraw();
+}
+// An open edit is kept when the saved setup changes, but an outdated one can't be sent. Returns what to say elsewhere on the page
+async function dyStale() {
+  const ask = dyAsk, id = DY ? DY.e.id : '*', from = DY ? DY.e.revision : DY_DRAFT, note = ' Shutdown Points has unsaved edits. Reload it before you save them.';
+  if (DY ? DY.block : spHeld) return note;
+  let now; try { now = (await dyCall()).editors.find(e => e.id === id)?.revision; } catch (x) { return note; }   // the server still refuses an outdated save
+  if (now === from) return '';
+  if (ask !== dyAsk || (DY ? DY.busy : !DY_DRAFT || $('spFields').disabled)) return note;   // a request on its way gives its own answer
+  const why = 'The saved setup changed after you opened this. Your edits are still here, but they can\'t be saved. Reload to start from the current settings.';
+  if (DY) dyBlock(why); else { spHold(true); spSay(why, false); }
+  return note;
+}
+function dyBlock(why) { DY.block = why; dyBusy(false); dySay(why, false); $('dyReset').hidden = false; }
+function dyDraw(failed = dyFailed) {                // the ways into the editor. Opening one changes nothing
+  const all = dyFor('*'), live = POINTS?.kind === 'load_based', retry = "<span>The Dynamic settings didn't load.</span> <button type=\"button\" data-dy-retry>Try again</button>";
+  if (live) {
+    const any = !!DYN?.length;
+    $('spKind').textContent = any ? 'Dynamic points' : failed ? 'Load-based points' : 'Load-based points, read only'; $('spState').textContent = any ? 'dynamic' : failed ? '' : 'migrated';
+    $('dyAll').hidden = !all && !failed;
+    $('dyAll').innerHTML = failed ? retry : all ? `<button type="button" data-dy-open="*">Edit Dynamic settings</button>${POINTS.fixed_template?.groups ? '<button type="button" data-dy-fixed>Use fixed points instead</button>' : ''}` : '';
+    $('spUnits').querySelectorAll('[data-dy]').forEach(s => {
+      const u = POINTS.units[s.dataset.dy], e = dyFor(u.id);
+      s.innerHTML = e ? `<button type="button" data-dy-open="${esc(e.id)}" aria-label="Edit Dynamic settings for ${esc(u.name || u.id)}">Edit Dynamic settings</button>` : any && !all ? '<small>Read only</small>' : '';
+    });
+  } else if (POINTS?.groups && !DY_DRAFT && !spHeld) {
+    $('dyOffer').hidden = !all && !failed;
+    $('dyOffer').innerHTML = failed ? retry : all ? `<div><b>Dynamic${POINTS.configured ? '' : '<span class="dy-tag">Recommended</span>'}</b><p>${esc(all.labels[0])} would shut down earlier under a heavy load and later under a light one. The fixed points below stay at the same Wh whatever the load.</p></div><button type="button" data-dy-open="*">Set up Dynamic</button>` : '';
+  }
+}
+function dyShut() {                      // forget the open editor or fixed draft, and any answer still on its way to it
+  if (DY_DRAFT) $('spMsg').textContent = '';
+  dyAsk++; DY = null; DY_DRAFT = ''; $('spDyn').hidden = $('dyDraft').hidden = true; $('dyKeep').textContent = 'Keep Dynamic';
+}
+const dySay = (text, ok) => { $('dyMsg').className = ok ? 'sp-ok' : 'sp-bad'; $('dyMsg').textContent = text; };
+const dyDirty = () => DY.busy || !!DY.sent || Object.entries(DY.was).some(([k, v]) => $(`dy-${k}`).value.trim() !== v);
+function dyOpen(id) {
+  const e = dyFor(id); if (!e || $('spFields').disabled || spHeld) return;
+  clearTimeout(spTimer);
+  const [a, b] = e.labels.map(esc), v = e.values, on = POINTS.kind === 'load_based', cells = e.has_cells === true, low = dyLow(e);
+  const f = (k, label, unit, hint) => spField(`dy-${k}`, label, unit, hint), part = (badge, title, body, cls = '') => `<div class="uc-part" role="group" aria-label="${title}"><div class="uc-head">${badge ? `<span class="sp-no${cls}" aria-hidden="true">${badge}</span>` : ''}<h4>${title}</h4></div>${body}</div>`;
+  const cell = (k, what) => cells ? f(k, 'Backup cell voltage', 'V', what) : '';
+  DY = { e, was: {}, sent: null, busy: false, drop: false, block: '' }; dyAsk++;
+  $('dyEdit').innerHTML = `<h4 id="dyTitle" tabindex="-1">Dynamic settings${id === '*' ? '' : ` · ${esc(e.name)}`}</h4>
+    <div class="sp-cover"><b>${on ? 'The current settings stay in use until you save' : 'Your fixed points stay in use until you save Dynamic'}</b>${id === '*' ? 'These settings apply to each unit separately. ' : ''}Next, you review the points the monitor calculates.</div>
+    <ul class="sp-how"><li>On battery, the ${a} point moves with the load the unit reports. The ${b} point and the reserve don't.</li>
+      <li>These are estimates, not guaranteed runtimes. The Pecron may switch its output off before a point is reached or before a shutdown finishes. Leave room for that.</li></ul>
+    <fieldset id="dyFields">${
+      part('', 'Loads', `<div class="sp-basis">${f('full_load_w', 'Full load per unit', 'W', `The most one unit normally powers. Used for ${a} when the load on battery isn't known.`)}${f('network_load_w', `${b} load`, 'W', `What one unit still powers after ${a} is down.`)}</div>`)}${
+      part(1, a, `<div class="sp-basis">${f('first_min', 'Shutdown time required', 'min', `How long ${a} takes to shut down.`)}${cell('first_cell_v', 'Also shuts down when the lowest cell falls to this. Blank turns it off.')}</div>`)}${
+      part(2, b, `<div class="sp-basis">${f('hold_min', `Keep running after ${a}`, 'min', `<span id="dyHold"></span><span>From when ${a} is down until the reserve. ${b} shuts down inside this time.</span>`)}${f('lead_min', 'Shut down before the reserve', 'min', 'At least 1&nbsp;minute more than its shutdown time.')}${f('second_min', 'Shutdown time required', 'min', `How long ${b} takes to shut down.`)}${cell('second_cell_v', `No higher than the ${a} voltage. Blank turns it off.`)}</div>`)}${
+      part('R', 'Reserve and recovery', `<div class="sp-basis">${f('reserve_wh', 'Turn off AC at', 'Wh', `${e.capacity_wh > 0 ? `Out of ${spNum(e.capacity_wh)}&nbsp;Wh when full. ` : ''}Kept so DC can power the Pi.`)}${cell('reserve_cell_v', `AC also turns off when the lowest cell falls to this. Required, ${dyVolt(low)} to 3.60&nbsp;V.`)}${f('restore_min', 'Recovery wait', 'min', 'Stable grid power needed before AC can turn back on.')}${f('margin_pct', 'Safety margin', '%', 'Taken off the charge the unit reports when the Pi has no count of its own.')}</div>${
+        cells ? '' : `<p class="sp-hint">${id === '*' ? 'Backup cell voltages need an RS485 adapter on every unit.' : 'Backup cell voltages need an RS485 adapter on this unit.'}</p>`}`, ' sp-r')}</fieldset>`;
+  for (const k of [...Object.keys(DY_NEED), ...(cells ? DY_CELL : [])]) {
+    const i = $(`dy-${k}`), volts = DY_CELL.includes(k), n = v[k];
+    if (volts) i.inputMode = 'decimal';
+    i.value = DY.was[k] = typeof n !== 'number' ? '' : volts ? n.toFixed(Math.max(2, (String(n).split('.')[1] || '').length)) : String(n);
+  }
+  $('dySaid').textContent = ''; $('spLive').hidden = $('spForm').hidden = true; $('spDyn').hidden = false; dyHold(); dyStep(false);
+  $('points').scrollIntoView(); $('dyTitle').focus({ preventScroll: true });
+}
+const dyLow = e => Math.max(3.1, Number(e.min_cell_v) || 0);
+const dyHold = () => { const n = spInt('dy-hold_min'); $('dyHold').textContent = n >= 60 ? `${spDur(n)}.` : ''; };
+function dyStep(review) {
+  $('dyEdit').hidden = review; $('dyReview').hidden = !review; $('dyBack').hidden = false; $('dyReset').hidden = !DY.block; dyBusy(false); dySay(DY.block, false); DY.drop = false;
+  if (!review) DY.sent = null;
+  $('dyGo').textContent = review ? 'Save Dynamic settings' : 'Review points'; $('dyBack').textContent = review ? 'Back to settings' : 'Cancel';
+}
+function dyBusy(on, saving) {            // while calculating, Cancel still works. While saving, nothing does
+  DY.busy = on; $('dyFields').disabled = on; $('dyGo').disabled = on || !!DY.block; $('dyBack').disabled = on && saving; const ack = $('dyAck'); if (ack) ack.disabled = on;
+}
+function dyRead() {                      // the entries as numbers, or null with the problems marked
+  const v = {}, { e, was } = DY, fail = (k, text) => { spFail(`dy-${k}`, text); v[k] = NaN; }, ok = k => typeof v[k] === 'number' && !Number.isNaN(v[k]);
+  const [a, b] = e.labels, volt = n => `${dyVolt(n)}\u00a0V`, low = dyLow(e);
+  $('dyEdit').querySelectorAll('[aria-invalid]').forEach(i => spUnfail(i.id));
+  for (const [k, [lo, hi]] of Object.entries(DY_NEED)) {
+    const t = $(`dy-${k}`).value.trim(), top = k !== 'reserve_wh' ? hi : e.capacity_wh > 0 ? Math.ceil(e.capacity_wh) - 1 : Infinity;
+    v[k] = t && t === was[k] ? e.values[k] : /^\d+$/.test(t) ? Number(t) : NaN;   // a saved fraction may stay as it is
+    if (!(v[k] >= lo && v[k] <= top)) fail(k, top === Infinity ? 'Enter a whole number, 1 or more.' : `Enter a whole number from ${spNum(lo)} to ${spNum(top)}.`);
+  }
+  if (ok('lead_min') && ok('second_min') && v.lead_min < v.second_min + 1) fail('lead_min', `Enter at least ${spNum(v.second_min + 1)}, 1\u00a0minute more than the shutdown time.`);
+  if (ok('lead_min') && ok('hold_min') && v.lead_min >= v.hold_min) fail('hold_min', `Enter more than ${spNum(v.lead_min)}, the minutes ${b} shuts down before the reserve.`);
+  for (const k of DY_CELL) {
+    v[k] = null; if (e.has_cells !== true) continue;
+    const t = $(`dy-${k}`).value.trim(), top = k === 'reserve_cell_v' ? 3.6 : 3.65, need = k === 'reserve_cell_v'; if (!t && !need) continue;
+    v[k] = /^\d(\.\d{1,3})?$/.test(t) ? Number(t) : NaN;
+    if (!(v[k] >= low && v[k] <= top)) fail(k, `Enter ${dyVolt(low)} to ${volt(top)}${need ? '' : ', or leave it blank'}.`);
+  }
+  for (const k of ['first_cell_v', 'second_cell_v']) if (ok(k) && ok('reserve_cell_v') && v[k] < v.reserve_cell_v) fail(k, `Enter ${volt(v.reserve_cell_v)} or more, the reserve's backup voltage.`);
+  if (ok('first_cell_v') && ok('second_cell_v') && v.second_cell_v > v.first_cell_v) fail('second_cell_v', `Enter ${volt(v.first_cell_v)} or less, the ${a} voltage.`);
+  return $('dyEdit').querySelector('[aria-invalid]') ? null : v;
+}
+async function dyPreview() {
+  const values = dyRead();
+  if (!values) { dySay('Check the marked fields.', false); return $('dyEdit').querySelector('[aria-invalid]').focus(); }
+  const ask = ++dyAsk, { e } = DY; $('dyReset').hidden = true; dySay('Calculating…', true); dyBusy(true);
+  let rows, bad = '', stale = false;
+  try { const d = await dyCall({ id: e.id, revision: e.revision, values, action: 'preview' }); rows = spPlanRows(spPlan(d.plan)); }
+  catch (x) { stale = x.status === 409; bad = x.status ? x.message : "The Pi didn't give a usable answer."; }
+  if (ask !== dyAsk || !DY) return;      // cancelled meanwhile
+  dyBusy(false);
+  if (bad) { const why = `No points calculated. ${bad} Nothing was changed.`; if (stale) dyBlock(why); else dySay(why, false); return $(stale ? 'dyReset' : 'dyGo').focus(); }
+  DY.sent = values;
+  const fixed = POINTS.kind !== 'load_based', a = esc(e.labels[0]);
+  $('dyReview').innerHTML = `<h4 id="dyCheck" tabindex="-1">Review the calculated points${e.id === '*' ? '' : ` · ${esc(e.name)}`}</h4>
+    <div class="sp-cover"><b>Not saved yet</b>Calculated by the monitor at the full load of ${spNum(values.full_load_w)}&nbsp;W. On battery, the ${a} point moves with the actual load.${fixed ? ` Saving replaces the fixed points${spDirty() ? ', including your unsaved edits to them' : ''}.` : ''}</div>
+    <div class="sp-live">${rows}</div>
+    <div class="uc-box warn"><b>These points don't guarantee a clean shutdown</b><p>The Pecron may cut out before it reaches a point or before a shutdown finishes. Real runtime changes with load, temperature and battery age.</p></div>
+    <div class="uc-box"><b>Saving doesn't arm anything</b><p>Protection stays disarmed and no commands are sent. Before you can arm it, confirm practice again under Shutdown Protection.</p></div>
+    <div class="sp-ack" style="margin-top:14px"><label for="dyAck"><input type="checkbox" id="dyAck" aria-describedby="dyAck-e"> <span>I reviewed these points and understand they're estimates.</span></label><div class="sp-err" id="dyAck-e"></div></div>`;
+  dyStep(true); $('points').scrollIntoView(); $('dyCheck').focus({ preventScroll: true });
+}
+async function dySave() {
+  if (!$('dyAck').checked) { spFail('dyAck', 'Tick this box to save.'); return $('dyAck').focus(); }
+  const ask = ++dyAsk, { e, sent } = DY; dySay('Saving…', true); dyBusy(true, true);
+  let d = null, x = null; try { d = await dyCall({ id: e.id, revision: e.revision, values: sent, action: 'save', ack: true }); } catch (y) { x = y; }
+  if (ask !== dyAsk || !DY) return;
+  if (d?.ok === true) {
+    dyShut(); $('spForm').hidden = $('spLive').hidden = true; POINTS = true;
+    $('dySaid').textContent = 'Dynamic settings saved. Protection is disarmed. Confirm practice again before you arm it.';
+    loadPoints(); PROT?.reload(); loadAudit(); ucMapSoon(); return;
+  }
+  const refused = x?.status && x.status < 500, why = refused ? `Not saved. ${x.message}` : `${x?.status ? `${x.message} ` : ''}No clear answer, so these settings may or may not be saved. Reload to check before you try again.`;
+  if (!refused) { $('dyReview').querySelector('.sp-cover b').textContent = 'Save not confirmed'; $('dyBack').hidden = true; }   // only a reload can tell
+  if (!refused || x.status === 409) { dyBlock(why); return $('dyReset').focus(); }   // the same save can't be repeated blindly
+  dyBusy(false); dySay(why, false); $('dyGo').focus();
+}
+$('spDyn').onsubmit = e => { e.preventDefault(); if (!DY || DY.busy || $('dyGo').disabled) return; if (DY.sent) dySave(); else dyPreview(); };
+$('spDyn').oninput = e => {
+  if (!DY || !e.target.id) return;
+  spUnfail(e.target.id); dySay(DY.block, false); if (DY.sent) return;
+  DY.drop = false; $('dyBack').textContent = 'Cancel'; if (e.target.id === 'dy-hold_min') dyHold();
+};
+$('dyBack').onclick = () => {
+  if (DY.sent) { dyStep(false); $('points').scrollIntoView(); return $('dyGo').focus({ preventScroll: true }); }
+  if (DY.busy) { dyAsk++; dyBusy(false); return dySay('Stopped. Nothing was changed.', true); }
+  if (dyDirty() && !DY.drop) { DY.drop = true; $('dyBack').textContent = 'Discard edits'; return dySay('You have unsaved edits. Select Discard edits to drop them.', false); }
+  if (DY.block) return $('dyReset').onclick();   // what's behind the editor is outdated too
+  const { id } = DY.e, live = POINTS.kind === 'load_based';
+  dyShut(); $('spLive').hidden = !live; $('spForm').hidden = live; if (live) spNext(); else spDraw();
+  [...$('points').querySelectorAll('[data-dy-open]')].find(b => b.dataset.dyOpen === id && b.getClientRects().length)?.focus();
+};
+$('dyReset').onclick = () => { $('dySaid').textContent = ''; loadPoints(); ucMapSoon(); };
+$('points').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.dyOpen !== undefined) dyOpen(b.dataset.dyOpen);
+  else if (b.dataset.dyRetry !== undefined) dyLoad();
+  else if (b.dataset.dyFixed !== undefined) {      // a fixed plan to fill in. Dynamic stays in use until it's saved
+    const all = dyFor('*'), t = POINTS.fixed_template; if (!all || !t) return;
+    clearTimeout(spTimer);
+    $('dySaid').textContent = ''; dyShut(); DY_DRAFT = all.revision; $('spLive').hidden = $('dyOffer').hidden = true; $('spForm').hidden = $('dyDraft').hidden = false; spFill(t);
+    $('points').scrollIntoView(); $('dyKeep').focus({ preventScroll: true });
+  }
+});
+$('dyKeep').onclick = () => {
+  if ($('spFields').disabled) return;
+  if (spDirty() && $('dyKeep').textContent === 'Keep Dynamic') { $('dyKeep').textContent = 'Discard edits'; return spSay('You have unsaved edits. Select Discard edits to go back to Dynamic.', false); }
+  loadPoints();
 };
 
 // ---- E-paper Display: one optional panel on this Pi. Never shown on a central dashboard.
@@ -688,7 +1265,8 @@ const EP_STATES = {                      // box style, title, text
 };
 let EP = null, epAsk = 0, epTimer = 0;   // EP: the saved settings. epAsk: only the newest request may change the page
 const epRotate = () => Number(document.querySelector('[name=epRotate]:checked').value);
-const epDirty = () => $('epOn').checked !== EP.enabled || (EP.enabled && epRotate() !== EP.rotate);
+const epLayout = () => document.querySelector('[name=epLayout]:checked').value;
+const epDirty = () => $('epOn').checked !== EP.enabled || (EP.enabled && (epRotate() !== EP.rotate || epLayout() !== EP.layout));
 const epSay = (text, ok) => { $('epMsg').className = ok ? 'sp-ok' : 'sp-bad'; $('epMsg').textContent = text; };
 async function epCall(body) {            // throws with .status when the server itself said no
   const r = body ? await post('/api/setup/display', body) : await fetch('/api/setup/display');
@@ -696,11 +1274,12 @@ async function epCall(body) {            // throws with .status when the server 
   const d = await r.json().catch(() => null);
   if (!r.ok) throw Object.assign(Error(typeof d?.error === 'string' && d.error || `The request failed (${r.status}).`), { status: r.status });
   if (typeof d?.enabled !== 'boolean' || ![0, 180].includes(d.rotate) || !Object.hasOwn(EP_STATES, d.state)) throw Error("The answer couldn't be read.");
+  if (!['current', 'cells', 'strips', 'voltages'].includes(d.layout ?? 'current')) throw Error("The answer couldn't be read.");
   return d;
 }
 function epFill(d, keep) {               // keep: leave edits that aren't saved yet
-  EP = d;
-  if (!keep) { $('epOn').checked = d.enabled; document.querySelector(`[name=epRotate][value="${d.rotate}"]`).checked = true; }
+  EP = { layout: 'current', ...d };   // settings saved before layouts existed have none
+  if (!keep) { $('epOn').checked = d.enabled; document.querySelector(`[name=epRotate][value="${d.rotate}"]`).checked = document.querySelector(`[name=epLayout][value="${EP.layout}"]`).checked = true; }
   epDraw();
 }
 function epDraw() {
@@ -708,7 +1287,7 @@ function epDraw() {
   const put = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; };   // unchanged text isn't read out again
   $('epBox').className = `uc-box uc-wait ${style}`; put('epTitle', title); put('epText', text);
   $('epCheck').hidden = EP.state === 'off' || EP.state === 'unavailable';
-  $('epFields').disabled = EP.state === 'unavailable'; $('epTurn').hidden = !on;
+  $('epFields').disabled = EP.state === 'unavailable'; $('epTurn').hidden = $('epLayout').hidden = !on;
   const note = EP.state === 'unavailable' || on === EP.enabled ? null : on
     ? ["This changes the Pi's hardware settings", "Saving prepares SPI. The display uses SPI0 CE0 and GPIO 17, 18, 24 and 25, so nothing else can use those pins. The Pi may need a reboot before the display works, and it won't reboot by itself. If you turn the display off later, SPI stays on because other hardware may share it."]
     : ['SPI stays on', "Turning the display off doesn't disable SPI, because other hardware may share it. The panel may keep showing its last picture."];
@@ -733,7 +1312,7 @@ $('epCheck').onclick = async () => { $('epCheck').textContent = 'Checking…'; a
 $('epForm').onchange = () => { $('epMsg').textContent = ''; epDraw(); };
 $('epForm').onsubmit = async e => {
   e.preventDefault(); if ($('epFields').disabled) return;
-  const ask = ++epAsk, body = { enabled: $('epOn').checked, rotate: epRotate() };
+  const ask = ++epAsk, body = { enabled: $('epOn').checked, rotate: epRotate(), layout: epLayout() };
   clearTimeout(epTimer); epSay('Saving…', true); $('epFields').disabled = $('epCheck').disabled = true;
   try { const d = await epCall(body); if (ask === epAsk) { epFill(d); $('epLoad').hidden = true; epSay('Saved.', true); loadAudit(); } }
   catch (x) { epSay(x.status ? `Not saved. ${x.message}` : 'No clear answer, so these settings may or may not be saved. Reload the page to check.', false); }
@@ -792,13 +1371,14 @@ function ucShowSites(sites) {            // central dashboard: look and copy, ne
     ((s.units || []).map(u => `<div class="uc-part" data-unit="${esc(u.id)}"><div class="uc-head"><h4>${esc(u.name)}</h4>${ucTag(u.short_code || u.id)}<span class="muted">${ucFacts(u)}</span>${u.reachable === false ? '<span class="uc-gone">Not reachable, last known details</span>' : ''}</div>${ucIds(u, 'None reported')}</div>`).join('') || '<div class="muted">No units reported yet.</div>') + '</div>').join('') || '<div class="muted">No sites to show.</div>');
 }
 const ucInputs = () => [...$('ucForm').querySelectorAll('input[id]')];
+const ucBad = () => ucInputs().filter(i => i.hasAttribute('aria-invalid'));   // names and codes only: a pack that still needs a capacity never holds these up
 const ucTyped = () => Object.fromEntries(ucInputs().map(i => [i.id, i.value]));
 function ucFill(d, before = null) {      // before: the boxes when the request started. Anything typed since then stays
   const later = before ? ucInputs().filter(i => i.id in before && i.value !== before[i.id]).map(i => [i.id, i.value]) : [];
   UC = d; ucSent = null; ucNamed++; ucLabels();
   $('ucLocation').innerHTML = ucField('ucLocName', 'Location name', d.location.name, '', 64) + ucField('ucLocCode', 'Location code', d.location.code, "Not part of the NUT IDs. 1&nbsp;to&nbsp;16 letters, numbers or underscores.", 16);
   $('ucUnits').innerHTML = d.units.map((u, i) => `<div class="uc-part" role="group" aria-labelledby="ucTitle${i}" data-unit="${esc(u.id)}"><div class="uc-head"><h4 id="ucTitle${i}">${esc(u.name)}</h4>${ucTag(u.short_code || u.id)}<span class="muted">${ucFacts(u)}</span></div>
-    <div class="uc-grid">${ucField(`ucName${i}`, 'Unit name', u.name, '', 64)}${ucField(`ucCode${i}`, 'Short code', u.short_code || u.id, "NUT IDs start with this. 1&nbsp;to&nbsp;16 letters, numbers or underscores.", 16)}</div><div data-ids="${esc(u.id)}"></div>${rsHtml(u, i)}${u.ble_mapping === undefined ? '' : `<div class="uc-map" data-map-row="${esc(u.id)}"><div role="status"></div><button type="button" data-map="${esc(u.id)}"></button></div>`}</div>`).join('');
+    <div class="uc-grid">${ucField(`ucName${i}`, 'Unit name', u.name, '', 64)}${ucField(`ucCode${i}`, 'Short code', u.short_code || u.id, "NUT IDs start with this. 1&nbsp;to&nbsp;16 letters, numbers or underscores.", 16)}</div><div data-ids="${esc(u.id)}"></div>${rsHtml(u, i)}<div data-cal="${esc(u.id)}"></div>${ctHtml(u, i)}<div class="rs rt" role="group" aria-label="Pack capacities for ${esc(u.name)}" data-rt="${esc(u.id)}" hidden></div>${u.ble_mapping === undefined ? '' : `<div class="uc-map" data-map-row="${esc(u.id)}"><div role="status"></div><button type="button" data-map="${esc(u.id)}"></button></div>`}</div>`).join('');
   ucIdsDraw(); rsDraw(); ucMapDraw();
   for (const [id, v] of later) if ($(id)) $(id).value = v;
   ucPend(); ucEdited();
@@ -806,7 +1386,7 @@ function ucFill(d, before = null) {      // before: the boxes when the request s
 function ucLabels() {                    // the saved location name in the tables below, without redrawing their boxes
   const id = 'local', at = SITES.findIndex(s => s.id === id), name = UC.location.name; if (at < 0) return;
   SITES[at].name = name;
-  const head = $('access').querySelectorAll('th')[at + 1]; if (head) head.textContent = name;
+  const head = $('access').querySelectorAll('th')[at + 1]; if (head) { head.textContent = name; stack('access'); }
   const row = $('siteAlerts').querySelector(`tr[data-site="${id}"]`); if (!row) return;
   row.querySelector('td b').textContent = name; row.querySelectorAll('[data-mute]').forEach(b => { b.dataset.name = name; });
 }
@@ -829,12 +1409,12 @@ async function ucCheck(quiet) {          // has the monitor picked the saved nam
   clearTimeout(ucTimer); b.disabled = true; b.textContent = 'Checking…';
   try {
     const d = await ucCall(); if (ucChecking !== me) return;
-    const was = UC.pending, editing = ucDirty() || !$('ucPlan').hidden || rsEditing();
+    const was = UC.pending, editing = ucDirty() || !$('ucPlan').hidden || rsEditing() || rtEditing();
     ucMapTake(d);
     if (d.revision !== UC.revision && editing) { UC.pending = d.pending; ucBack(); ucSay('The saved settings changed since you started editing.', false, true); }
     else {
       if (editing) UC.pending = d.pending; else ucFill(d);
-      if (was && !d.pending) ucSay('The monitor refreshed. The new names and codes are in use.', true);
+      if (was && !d.pending) ucSay('The monitor refreshed. The new names and codes are in use.', true), spReload();
       else if (!quiet) ucSay('The monitor hasn\u2019t refreshed yet.', true);
     }
   } catch (x) { if (ucChecking === me && !quiet) ucSay(x.answered ? x.message : "The status didn't load. The monitor may be refreshing. Try again shortly.", false); }
@@ -863,11 +1443,11 @@ function ucMapDraw() {                   // only these rows change; never the bo
   clearTimeout(ucMapTimer); if (UC.units.some(u => u.ble_mapping === 'pending' || rsSaved(u))) ucMapTimer = setTimeout(ucMapCheck, 10000);
 }
 function ucMapTake(d) {                  // true when the saved names and codes are still the ones on screen
-  const rest = x => JSON.stringify([x.location, x.units.map(({ ble_mapping, rs485, active_nut_ids, legacy_nut_ids, ...u }) => u)]), same = rest(d) === rest(UC);
+  const rest = x => JSON.stringify([x.location, x.units.map(({ ble_mapping, rs485, active_nut_ids, legacy_nut_ids, measured, measurement_revision, calibration, ...u }) => u)]), same = rest(d) === rest(UC);
   if (same) UC.revision = d.revision;    // only readings, adapters or previous IDs changed: edits on screen are still based on what's saved
   for (const u of UC.units) {
     const now = d.units.find(x => x.id === u.id); if (!now) continue;
-    for (const k of ['ble_mapping', 'rs485', 'active_nut_ids', ...(same ? ['legacy_nut_ids'] : [])]) if (k in now) u[k] = now[k]; else delete u[k];
+    for (const k of ['ble_mapping', 'rs485', 'active_nut_ids', 'measured', 'measurement_revision', 'calibration', ...(same ? ['legacy_nut_ids'] : [])]) if (k in now) u[k] = now[k]; else delete u[k];
   }
   rsStale = false; ucIdsDraw(); rsDraw(); ucMapDraw(); return same;
 }
@@ -879,7 +1459,10 @@ function ucIdsDraw() {                   // who is logged in can change at any t
     box.innerHTML = box._html = html;
     if (key) [...box.querySelectorAll('button')].find(b => b.dataset[key[0]] === key[1])?.focus();
   }
+  npDraw();
 }
+// Another card changed the saved settings: refresh what's shown here. Names, codes and adapters being edited stay
+const ucMapSoon = () => { if (UC) ucMapCheck(); };
 async function ucMapCheck() {
   clearTimeout(ucMapTimer);
   if (ucOp || ucChecking) { ucMapTimer = setTimeout(ucMapCheck, 2000); return; }
@@ -917,7 +1500,7 @@ function ucMapOpen(id) {                 // the sign-in is outside the form: it 
     } catch (x) { } finally { clearTimeout(timer); lock(false); }
     if (r?.status === 401) return location.href = '/login';
     if (r?.ok && a?.ok === true) {
-      const now = UC.units.find(x => x.id === id); if (now) now.ble_mapping = 'pending';
+      const now = UC.units.find(x => x.id === id); if (now) now.ble_mapping = 'pending'; spReload();
       ucMapDraw(); done(); loadAudit(); return ucMapCheck();
     }
     const why = r && !r.ok ? (typeof a?.error === 'string' && a.error || `The request failed (${r.status}).`) + ' Enter your password again to retry.'
@@ -936,6 +1519,7 @@ const rsEdits = new Map();               // unit id: { base, on, port, test: { p
 const rsNames = new Map(), rsSockets = new Map();   // labels and USB ports seen so far
 let rsList = null, rsError = '', rsWork = null, rsGuide = null, rsStale = false, rsTimer = 0;   // rsWork: { id, kind: 'list' | 'test' }
 const rsSaved = u => typeof u?.rs485?.port === 'string' ? u.rs485.port : '';
+const rsMust = u => !!(u.calibration || u.measured);   // measured capacities only work with RS485
 const rsUnit = id => UC.units.find(u => u.id === id);
 const rsName = p => rsNames.get(p) || p.split('/').pop();
 const rsKey = a => a.socket || a.port;
@@ -958,6 +1542,34 @@ async function rsPost(url, body, ms) {   // throws with .said for a readable rea
   if (!r.ok) throw Object.assign(Error(typeof d?.error === 'string' && d.error || `The request failed (${r.status}).`), { said: true, answered: r.status < 500 });
   if (!d) throw Error('No clear answer.');
   return d;
+}
+// ---- Measured pack capacities and load-based points of a migrated unit, as [name, value, detail]. Null for a normal setup.
+function calRead(c, over) {        // over: a full test's measured capacities replace these
+  if (c === null || c === undefined) return null;
+  const t = c.thresholds, n = (v, unit) => { if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) throw Error(); return `${v.toLocaleString('en-US')}\u00a0${unit}`; }, cell = v => `${n(v, 'V').replace(/^[\d.,]+/, v.toFixed(2))}`;
+  const packs = Object.keys(c.pack_ah).sort((a, b) => (b === 'FF') - (a === 'FF') || (a < b ? -1 : 1));
+  if (!packs.length || !packs.every(a => /^(FF|0[0-5])$/.test(a)) || !Array.isArray(t.groups) || !t.groups.length) throw Error();
+  return [[over ? 'Baseline capacities' : 'Pack capacities', packs.map(a => `${a === 'FF' ? 'HOST' : `EB\u00a0${parseInt(a, 16)}`} ${n(c.pack_ah[a], 'Ah')}`).join(' · '), over ? 'Not used now. The measured capacities replace these.' : `Measured, at ${n(t.nominal_v, 'V')} nominal.`],
+    ...t.groups.map(g => {
+      const name = rsPlain(g.label) || rsPlain(g.name), timed = g.before_cut_min !== null && g.before_cut_min !== undefined; if (!name) throw Error();
+      return [name, timed ? `${n(g.before_cut_min, 'min')} before the reserve, at ${n(t.network_load_w, 'W')}` : `Leaves ${n(t.network_hold_h, 'h')} at ${n(t.network_load_w, 'W')} above the reserve, plus shutdown time`,
+        `${n(g.shutdown_min, 'min')} to shut down${timed ? '' : `, at the load on battery or ${n(t.full_load_w, 'W')} if that isn't known`}.${g.backup_cell_v ? ` Backup: lowest cell at ${cell(g.backup_cell_v)}.` : ''}`];
+    }),
+    ['Reserve', n(t.reserve_wh, 'Wh'), t.reserve_cell_v ? `Backup: lowest cell at ${cell(t.reserve_cell_v)}.` : ''],
+    ['Recovery wait', `${n(t.restore_min, 'min')} of stable grid power`, '']];
+}
+function calHtml(u, i) {
+  let rows; try { rows = calRead(u.calibration, !!u.measured); } catch (x) { rows = []; }
+  if (!rows) return '';
+  return `<div class="rs cal" role="group" aria-labelledby="calTitle${i}"><div class="rs-top"><b id="calTitle${i}">Capacities and shutdown points</b><span class="muted">Migrated</span></div>
+    ${rows.length ? `<dl>${rows.map(([k, v, small]) => `<dt>${esc(k)}</dt><dd>${esc(v)}${small ? `<small>${esc(small)}</small>` : ''}</dd>`).join('')}</dl>` : '<p class="rs-note err">The migrated settings couldn\'t be read. Nothing was changed.</p>'}
+    <div class="rs-live"><div><b>Monitoring and practice only</b><span>Nothing here arms shutdown or AC control. Change the load-based settings under <a class="lk" href="#points">Shutdown Points</a>. Only a verified full capacity test can replace the measured capacities. After the migration, charge counts start fresh. Keep the same physical battery packs and an RS485 adapter connected.</span></div></div></div>`;
+}
+function calDraw() {
+  UC.units.forEach((u, i) => {
+    const box = [...$('ucUnits').querySelectorAll('[data-cal]')].find(x => x.dataset.cal === u.id), html = calHtml(u, i);
+    if (box && box._html !== html) box.innerHTML = box._html = html;
+  });
 }
 function rsHtml(u, i) {
   if (!u.rs485 || typeof u.rs485 !== 'object') return '';   // an older server
@@ -992,7 +1604,7 @@ function rsDraw() {
     const row = rsRow(u.id); if (!row || !u.rs485) continue;
     const e = rsEdit(u), list = rsList || [], here = rsGuide?.id === u.id, busy = !!rsWork, held = busy || !!rsGuide, mine = rsWork?.id === u.id ? rsWork.kind : '';
     const text = (el, v) => { if (el.textContent !== v) el.textContent = v; };
-    for (const [k, on] of [['ble', false], ['wired', true]]) { const b = rsPart(row, k); b.setAttribute('aria-pressed', e.on === on); b.disabled = held; }
+    for (const [k, on] of [['ble', false], ['wired', true]]) { const b = rsPart(row, k); b.setAttribute('aria-pressed', e.on === on); b.disabled = held || (!on && rsMust(u)); b.title = !on && rsMust(u) ? u.calibration ? 'This migrated unit needs its RS485 adapter' : 'Clear the measured capacities first' : ''; }
 
     const live = row.querySelector('.rs-live'), [tone, title, detail] = rsHealth(u, e);
     live.className = `rs-live ${tone}`; text(live.querySelector('b'), rsChanged(e) ? `Current: ${title}` : title); text(live.querySelector('span'), detail);   // only the title is read out, not every new time
@@ -1012,7 +1624,7 @@ function rsDraw() {
     note.hidden = here; note.className = bad ? 'rs-note err' : 'rs-note';
     text(note, mine === 'list' ? 'Looking for adapters…' : rsError ? `${rsError}${rsList ? ' The choices are from the last search.' : ''}`
       : owner ? `${owner.name} already uses this adapter. Each unit needs its own.`
-      : lost ? `This adapter wasn't found. ${list.some(a => a.by_port) ? `Identical adapters are listed by USB port. If this unit uses one of them, apply Bluetooth only for ${u.name} first. Then choose its adapter again by USB port.` : 'Reconnect it and click Autofind, or choose another.'}`
+      : lost ? `This adapter wasn't found. ${!rsMust(u) && list.some(a => a.by_port) ? `Identical adapters are listed by USB port. If this unit uses one of them, apply Bluetooth only for ${u.name} first. Then choose its adapter again by USB port.` : 'Reconnect it and click Autofind, or choose another.'}`
       : !rsList ? 'Autofind lists the USB serial adapters connected to this Pi.'
       : !list.length ? 'No adapters found. Plug one into the Pi and click Autofind again.'
       : now?.by_port ? 'Keep this adapter in the same USB port. If you move it, choose it again.'
@@ -1039,6 +1651,7 @@ function rsDraw() {
     const said = rsPart(row, 'said'); said.className = `rs-said ${e.said?.[1] ? 'sp-ok' : 'sp-bad'}`; text(said, e.said?.[0] || '');
   }
   clearTimeout(rsTimer); if (next) rsTimer = setTimeout(rsDraw, next + 50);
+  rtDraw(); calDraw(); ctDraw();
 }
 function rsRead(d) {                     // check the list before any of it reaches the page
   const seen = new Set(), names = new Map();
@@ -1122,25 +1735,26 @@ async function rsGuideNext(id) {
 
 // One confirmation for anything that changes the saved setup. run() does the request and throws when it's refused.
 function rsAsk({ title, html, tick, go, danger, run, after }) {
-  const d = document.createElement('dialog'); d.className = 'map rs-ask'; d.setAttribute('aria-labelledby', 'rsAskTitle');
-  d.innerHTML = `<form novalidate><h4 id="rsAskTitle">${title}</h4>${html}${tick ? `<label><input type="checkbox"> <span>${tick}</span></label>` : ''}<div class="err" role="alert"></div>
+  const ticks = [tick || []].flat(), d = document.createElement('dialog'); d.className = 'map rs-ask'; d.setAttribute('aria-labelledby', 'rsAskTitle');
+  d.innerHTML = `<form novalidate><h4 id="rsAskTitle">${title}</h4>${html}${ticks.map(t => `<label><input type="checkbox"> <span>${t}</span></label>`).join('')}<div class="err" role="alert"></div>
     <div class="btns"><button type="button" data-x="no">Cancel</button><button class="${danger ? 'danger' : 'primary'}" data-x="go">${go}</button></div></form>`;
   $('unitConfig').append(d);
-  const no = d.querySelector('[data-x=no]'), yes = d.querySelector('[data-x=go]'), box = d.querySelector('input'), out = d.querySelector('.err'); let busy = false, gone = false;
+  const no = d.querySelector('[data-x=no]'), yes = d.querySelector('[data-x=go]'), boxes = [...d.querySelectorAll('input')], out = d.querySelector('.err'); let busy = false, gone = false;
   const close = () => { if (gone) return; gone = true; if (d.open) d.close(); d.remove(); after(); };
   no.onclick = d.onclose = close; d.oncancel = e => { if (busy) e.preventDefault(); };
-  if (box) box.onchange = () => { box.removeAttribute('aria-invalid'); out.textContent = ''; };
+  for (const b of boxes) b.onchange = () => { b.removeAttribute('aria-invalid'); out.textContent = ''; };
   d.querySelector('form').onsubmit = async e => {
     e.preventDefault(); if (busy || ucOp) return;
-    if (box && !box.checked) { box.setAttribute('aria-invalid', 'true'); out.textContent = 'Tick the box to continue.'; return box.focus(); }
-    const op = ucBegin(); busy = no.disabled = yes.disabled = true; if (box) box.disabled = true; out.textContent = ''; yes.textContent = 'Working…';
+    const open = boxes.filter(b => !b.checked);
+    if (open.length) { open.forEach(b => b.setAttribute('aria-invalid', 'true')); out.textContent = boxes.length > 1 ? 'Tick every box to continue.' : 'Tick the box to continue.'; return open[0].focus(); }
+    const op = ucBegin(); busy = no.disabled = yes.disabled = true; boxes.forEach(b => { b.disabled = true; }); out.textContent = ''; yes.textContent = 'Working…';
     let why = '';
     try { await run(op); } catch (x) { if (x.answered) why = x.message; }
     ucEnd(op);
     if (!why) return close();
-    busy = no.disabled = yes.disabled = false; if (box) box.disabled = false; yes.textContent = go.replace(/<[^>]*>/g, ''); out.textContent = why; no.focus();
+    busy = no.disabled = yes.disabled = false; boxes.forEach(b => { b.disabled = false; }); yes.textContent = go.replace(/<[^>]*>/g, ''); out.textContent = why; no.focus();
   };
-  d.showModal(); (box || no).focus();
+  d.showModal(); (boxes[0] || no).focus();
 }
 async function rsReload(op) {            // take the saved state without losing names or codes being edited. False when it didn't load
   try {
@@ -1153,27 +1767,29 @@ async function rsReload(op) {            // take the saved state without losing 
 function rsApply(id) {
   const u = rsUnit(id), e = u && rsEdit(u); if (!u || rsWork || rsGuide || ucOp || !rsChanged(e)) return;
   const port = rsWant(e), was = e.base; if (e.on && !rsTested(e)) return rsDraw();   // no adapter chosen, or not tested: never read as a removal
+  const kept = rtKept(u), shown = JSON.stringify(kept);
   const name = esc(u.name), edits = ucDirty() ? "<p>Your unsaved names and codes stay on the page. This doesn't save them.</p>" : '';
   const rows = `<dl><dt>Now</dt><dd>${was ? esc(rsName(was)) : 'Bluetooth only'}</dd><dt>New</dt><dd><b>${port ? esc(rsName(port)) : 'Bluetooth only'}</b></dd>${port ? `<dt>Test</dt><dd>${rsPacks(e.test.packs)}</dd>` : ''}</dl>`;
   rsAsk({
     title: !port ? `Remove RS485 from ${name}?` : was ? `Replace the RS485 adapter for ${name}?` : `Add RS485 to ${name}?`,
-    html: rows + (port ? `<p>The Pi tests the adapter again before it saves.${was ? ' It stops using the current adapter for this unit.' : ''}</p><div class="uc-box warn"><b>The charge estimate starts over</b><p>This is the Pi's own estimate for ${name}, separate from the charge the unit reports. It needs a new full charge as its reference.</p></div>`
-      : '<div class="uc-box warn"><b>Cell and pack readings stop</b><p>Bluetooth keeps working, and history stays. You can add an adapter again later.</p></div>') + edits,
-    tick: port ? `I checked that this adapter is wired to ${name}.` : '', go: !port ? 'Remove RS485' : was ? 'Replace adapter' : 'Add adapter', danger: !port,
+    html: rows + (port ? `<p>The Pi tests the adapter again before it saves.${was ? ' It stops using the current adapter for this unit.' : ''}</p><div class="uc-box warn"><b>The charge estimate starts over</b><p>This is the Pi's own estimate for ${name}, separate from the charge the unit reports. It needs a new full charge as its reference.</p></div>${kept.length ? `<div class="uc-box warn"><b>Saved pack capacities will be used</b><dl class="rt-ask">${kept.map(([a, v]) => `<dt>${rtLabel(a)}</dt><dd>${rtSize(v) ? rtAh(v) : "Can't be used, choose it again later"}</dd>`).join('')}</dl><p>They apply by pack address, not to a particular battery. If any packs have changed, review Pack capacities after connecting.</p></div>` : ''}`
+      : '<div class="uc-box warn"><b>Cell and pack readings stop</b><p>Bluetooth keeps working, and history stays. You can add an adapter again later.</p></div>' + (kept.length ? '<p>The saved pack capacities are kept while this unit uses Bluetooth only. They apply again when you add an adapter.</p>' : '')) + edits,
+    tick: port ? [`I checked that this adapter is wired to ${name}.`, ...(kept.length ? ['I checked that these saved capacities belong to the connected packs.'] : [])] : '', go: !port ? 'Remove RS485' : was ? 'Replace adapter' : 'Add adapter', danger: !port,
     run: async op => {
       const s = rsEdits.get(id); let d;
+      if (JSON.stringify(rtKept(rsUnit(id))) !== shown) { s.said = ['Nothing was changed. The saved pack capacities changed while this was open. Check them and apply again.', false]; return; }
       try {
         d = await rsPost('/api/setup/rs485', { action: 'apply', id, port, previous: was, acknowledge: true }, 60000);
         if (d.ok !== true) throw Error();
       } catch (x) {
         s.test = null;                    // the Pi accepts each test once
         s.said = [x.answered ? x.message : "No clear answer, so this change may or may not be saved. Check the status above before you try again.", false];
-        await rsReload(op); rsDraw(); return;
+        await rsReload(op); if (!x.answered) s.said[0] += await spReload(); rsDraw(); return;
       }
       for (const other of rsEdits.values()) other.test = null;   // the Pi drops every test after a change
-      const now = rsUnit(id); now.rs485 = { port, ok: false, age_s: null, packs: Number(d.packs) || 0 };   // until the status loads
+      const now = rsUnit(id), saved_ratings = now.rs485.saved_ratings; now.rs485 = { ...(saved_ratings && { saved_ratings }), port, ok: false, age_s: null, packs: Number(d.packs) || 0 };   // until the status loads
       s.wait = Date.now() + 45000; s.said = [port ? `Saved. ${rsPacks(Number(d.packs) || 0)} during the check.` : 'Saved. This unit now uses Bluetooth only.', true];
-      rsEdit(now); await rsReload(op); rsDraw(); loadAudit();
+      rsEdit(now); await rsReload(op); s.said[0] += await spReload(); rsDraw(); loadAudit();
     },
     after: () => { rsDraw(); rsFocus(id, 'apply', 'test', 'refresh', 'ble', 'wired'); },
   });
@@ -1190,10 +1806,10 @@ function ucRetire(id, old) {
       try { const d = await rsPost('/api/setup/retire', { id, nut_id: old, revision: UC.revision, acknowledge: true }, 20000); if (d.ok !== true) throw Error(); }
       catch (x) {
         if (x.answered) { await rsReload(op); throw x; }
-        ucSay(await rsReload(op) ? (rsUnit(id)?.legacy_nut_ids?.includes(old) ? `No clear answer. ${old} is still listed.` : `${old} was removed.`) : `No clear answer, so ${old} may or may not be removed.`, false, true); return;
+        ucSay(await rsReload(op) ? (rsUnit(id)?.legacy_nut_ids?.includes(old) ? `No clear answer. ${old} is still listed.` : `${old} was removed.`) : `No clear answer, so ${old} may or may not be removed.`, false, true); spReload(); return;
       }
       const row = rsUnit(id); row.legacy_nut_ids = row.legacy_nut_ids.filter(x => x !== old); ucIdsDraw();
-      ucSay(`${old} was removed.`, true); await rsReload(op); loadAudit();
+      ucSay(`${old} was removed.`, true); await rsReload(op); spReload(); loadAudit();
     },
     after: () => { const row = [...$('ucUnits').querySelectorAll('[data-ids]')].find(x => x.dataset.ids === id); ([...row?.querySelectorAll('[data-retire]') || []].find(b => b.dataset.retire === old) || row?.querySelector('button'))?.focus(); },
   });
@@ -1216,8 +1832,448 @@ $('ucUnits').addEventListener('change', e => {
   const row = e.target.closest('[data-rs]'); if (!row || e.target.tagName !== 'SELECT') return;
   const s = rsEdit(rsUnit(row.dataset.rs)); s.port = e.target.value; s.test = s.said = null; rsDraw();
 });
+// ---- Capacity of each battery pack, for the Pi's own charge estimate. Always chosen by the user: a pack label rating (75 or 60, in Ah)
+// or the Wh the pack's BMS reports ('bms:3650'). A reported value is only ever a suggestion until it's saved.
+// Separate from the unit's Wh in setup, and saved on its own. Each edit keeps the revision it started from, so an old one can't be saved.
+const RT_WH = { 75: 3840, 60: 3072 }, rtEdits = new Map();   // unit id: { base, from, pack, said: [text, ok] }. 0 = not chosen
+const rtName = a => a === 'FF' ? 'HOST' : `EB\u00a0${parseInt(a, 16)}`;
+const rtWh = n => `${Number(n).toLocaleString('en-US')}\u00a0Wh`;
+const rtBms = v => { const n = typeof v === 'string' && /^bms:[1-9]\d{3,4}$/.test(v) ? Number(v.slice(4)) : 0; return n >= 1000 && n <= 10000 ? n : 0; };   // 0: not a BMS value
+const rtSize = v => typeof v === 'number' ? RT_WH[v] || 0 : rtBms(v);   // Wh. 0: not a capacity that can be used
+const rtAh = (v, size, guess) => rtBms(v) ? size ? guess ? `${rtWh(size)} class (unconfirmed), BMS ${rtWh(rtBms(v))}` : `${rtWh(size)} class (BMS ${rtWh(rtBms(v))})` : `${rtWh(rtBms(v))}, reported by BMS` : rtSize(v) ? `${v}\u00a0Ah (${rtWh(RT_WH[v])})` : 'Not set';
+const rtFirst = (a, b) => (b === 'FF') - (a === 'FF') || (a < b ? -1 : 1);
+function rtSeen(u) {                     // what each pack's BMS says now, HOST first. Empty when there's nothing to show
+  const t = u?.rs485?.telemetry; if (!t || typeof t !== 'object' || Array.isArray(t)) return [];
+  const live = u.rs485.ok === true && !rsStale, whole = v => Number.isSafeInteger(v) ? v : null;
+  return Object.keys(t).filter(a => /^(FF|0[0-5])$/.test(a)).sort(rtFirst).map(a => {
+    const x = t[a] || {}, wh = live && Number.isInteger(x.reported_wh) ? rtBms(`bms:${x.reported_wh}`) : 0;   // an old answer is never offered
+    const size = wh && Number.isInteger(x.nominal_wh) && x.nominal_wh > 0 ? x.nominal_wh : 0;   // the likely label size, only to show. 0: not known
+    return { a, wh, size, guess: !!size && x.nominal_provisional === true,   // guess: never seen on such a pack yet
+      raw: [whole(x.counter), whole(x.counter_delta), Number.isFinite(x.discharge_ah) ? x.discharge_ah : null, [0, 1].includes(x.charging_flag) ? x.charging_flag : null] };
+  });
+}
+const rtRawHtml = seen => !seen.length ? '' : `<details class="rt-raw"><summary>Experimental BMS readings</summary><p class="rs-note">Not confirmed. Shown only to work out what they mean. They're not used for the charge estimate, shutdown or AC control.</p>
+  <div tabindex="0" role="group" aria-label="Experimental BMS readings"><table><tr><th scope="col">Pack</th><th scope="col">Raw counter</th><th scope="col">Counter change</th><th scope="col">Discharge (Ah)</th><th scope="col">Charge flag</th></tr>${seen.map(x => `<tr><th scope="row">${rtName(x.a)}</th><td></td><td></td><td></td><td></td></tr>`).join('')}</table></div></details>`;
+function rtRawDraw(row, seen) {          // only the cells that changed, so an open table stays put
+  row.querySelectorAll('.rt-raw tr:not(:first-child)').forEach((tr, i) => tr.querySelectorAll('td').forEach((td, k) => {
+    const v = seen[i].raw[k], t = v === null ? '—' : k === 3 ? String(v) : `${k === 1 && v > 0 ? '+' : ''}${v.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+    if (td.textContent !== t) td.textContent = t;
+  }));
+}
+function rtBuild(row, sign, html) {      // draw the parts again only when the packs change, and keep the table open
+  if (row._sign === sign) return;
+  const raw = row.querySelector('.rt-raw'), open = !!raw?.open, had = raw?.contains(document.activeElement);
+  row._sign = sign; row.innerHTML = html;
+  const now = row.querySelector('.rt-raw'); if (now) { now.open = open; if (had) now.querySelector('summary').focus(); }
+}
+const RT_GUESS = 'EB5000 size inferred from the F5000 host. Check the label.';
+const RT_PROOF = "It isn't a measurement, and it isn't proven to be usable AC energy.";
+function rtOnlySeen(row, u, seen) {      // calibrated or measured units keep their capacities: the BMS values are here to compare
+  rtBuild(row, JSON.stringify(['seen', seen.map(x => x.a)]), `<div class="rs-top"><b>BMS-reported capacities</b><span class="muted">Read only</span></div><p class="rt-lead"></p>
+    <dl class="rt-seen">${seen.map(x => `<dt>${rtName(x.a)}</dt><dd></dd>`).join('')}</dl>${rtRawHtml(seen)}`);
+  const text = (el, v) => { if (el.textContent !== v) el.textContent = v; };
+  text(row.querySelector('.rt-lead'), `What each pack's BMS reports, to compare. ${RT_PROOF} ${u.measured ? 'The measured capacities stay in use.' : u.calibration ? 'The migrated capacities stay in use.' : ''} ${seen.some(x => x.guess) ? RT_GUESS : ''}`.trim());
+  row.querySelectorAll('.rt-seen dd').forEach((dd, i) => text(dd, !seen[i].wh ? 'No steady value now' : seen[i].size ? `Likely ${rtAh(`bms:${seen[i].wh}`, seen[i].size, seen[i].guess)}` : `${rtWh(seen[i].wh)}, reported by BMS`));
+  rtRawDraw(row, seen);
+}
+const rtSame = (a, b) => { const k = Object.keys(a); return k.length === Object.keys(b).length && k.every(x => a[x] === b[x]); };
+function rtRead(u) {                     // undefined: not supported here. null: supported, but the answer makes no sense
+  const r = u?.rs485?.ratings; if (r === undefined || r === null || u.measured) return undefined;   // measured capacities replace the label ratings
+  const list = r.addresses, saved = r.saved;
+  if (!Array.isArray(list) || !list.every(a => typeof a === 'string' && /^[0-9A-F]{2}$/.test(a)) || new Set(list).size !== list.length) return null;
+  if (!saved || typeof saved !== 'object' || Array.isArray(saved) || typeof r.revision !== 'string' || !r.revision) return null;
+  const none = !Object.keys(saved).length, ok = a => Object.hasOwn(saved, a) && !!rtSize(saved[a]);
+  const now = Object.fromEntries(list.map(a => [a, none ? 75 : ok(a) ? saved[a] : 0])), extra = Object.keys(saved).filter(a => !list.includes(a));
+  const ready = r.ready === true && list.length > 0;   // only then is a saved pack that isn't listed really gone
+  const bms = Object.fromEntries(rtSeen(u).map(x => [x.a, x.wh])), moved = list.filter(a => rtBms(now[a]) && bms[a] && bms[a] !== rtBms(now[a]));   // saved from the BMS, which reports something else now
+  const size = Object.fromEntries(rtSeen(u).map(x => [x.a, x.size])), guess = Object.fromEntries(rtSeen(u).map(x => [x.a, x.guess]));
+  return { list, none, now, bms, size, guess, moved, extra, revision: r.revision, ready, missing: r.missing_counted === true, odd: (ready && extra.length > 0) || list.some(a => !now[a]) };
+}
+const rtBusy = u => Array.isArray(u?.active_nut_ids) && u.active_nut_ids.length > 0;   // this unit only, previous IDs included
+const rtKept = u => { const m = u?.rs485?.saved_ratings; return m && typeof m === 'object' && !Array.isArray(m) ? Object.keys(m).sort((a, b) => (b === 'FF') - (a === 'FF') || (a < b ? -1 : 1)).map(a => [a, m[a]]) : []; };   // saved, even while the unit uses Bluetooth only
+const rtLabel = a => /^[0-9A-F]{2}$/.test(a) ? rtName(a) : 'Unknown pack';
+const RT_MISSING = "A pack that was counted before isn't reporting. Check its connection first. If you removed it on purpose, apply Bluetooth only for this unit, then add the RS485 adapter again and recheck the capacities.";
+const rtLost = (r, e) => r.list.filter(a => { const n = rtBms(e.pack[a]); return n && n !== r.bms[a] && (r.bms[a] || r.odd || !rtSame(e.pack, r.now)); });   // BMS values that can't be saved: the Pi only takes the ones reported right now, saved before or not
+const rtDirty = e => !!e && !rtSame(e.pack, e.from);
+function rtEdit(u, r) {                  // unsaved choices stay when the saved ones change, but can't be saved any more
+  let e = rtEdits.get(u.id);
+  if (!e || (e.base !== r.revision && (!rtDirty(e) || rtSame(e.pack, r.now))) || (e.base === r.revision && !rtDirty(e) && !rtSame(e.from, r.now)))
+    rtEdits.set(u.id, e = { base: r.revision, from: r.now, pack: { ...r.now }, said: e?.said || null });
+  return e;
+}
+const rtEditing = () => UC.units.some(u => rtRead(u) && rtDirty(rtEdits.get(u.id)));
+const rtClass = (r, a, v) => rtBms(v) && rtBms(v) === r.bms[a] ? r.size[a] : 0;   // the likely size only goes with the value the BMS reports now
+const rtGuess = (r, a, v) => !!rtClass(r, a, v) && r.guess[a];
+const rtSum = (r, e) => r.list.reduce((n, a) => n + rtSize(e.pack[a]), 0);
+function rtTotal(u, r, e) {              // [colour, title, detail]
+  const sum = rtSum(r, e), setup = Number(u.capacity_wh) > 0 ? Number(u.capacity_wh) : 0, gap = setup - sum;
+  if (r.list.some(a => !e.pack[a])) return ['', 'Total not known yet', `Choose a capacity for each pack.${setup ? ` Setup: ${rtWh(setup)}.` : ''}`];
+  if (r.missing) return ['', `Listed packs: ${rtWh(sum)}`, "Not compared with setup, because a pack isn't reporting."];
+  const bms = r.list.some(a => rtBms(e.pack[a])), title = `${bms ? 'Charge estimate total' : 'Pack total'}: ${rtWh(sum)}`;
+  const sizes = r.list.map(a => rtBms(e.pack[a]) ? rtClass(r, a, e.pack[a]) : rtSize(e.pack[a])), label = bms && sizes.every(Boolean) ? sizes.reduce((n, x) => n + x, 0) : 0;   // 0: a size isn't known
+  if (!setup) return ['', title, 'Setup has no total to compare with.'];
+  if (!gap) return ['good', title, `Setup: ${rtWh(setup)}. The totals match.`];
+  const guess = r.list.some(a => rtGuess(r, a, e.pack[a])), likely = label ? `Likely label total: ${rtWh(label)}${guess ? ' (unconfirmed)' : ''}. ` : '';
+  // an unconfirmed size never explains a difference away
+  if (label && !guess && setup >= Math.min(sum, label) && setup <= Math.max(sum, label)) return ['', title, `${likely}Setup: ${rtWh(setup)}. BMS values and label sizes are expected to differ.`];
+  return ['warn', `⚠ ${title}`, `${likely}Setup: ${rtWh(setup)}, which is ${rtWh(Math.abs(gap))} ${gap < 0 ? 'less' : 'more'} than the ${bms ? 'charge estimate' : 'pack'} total. ${guess ? "The EB5000 size isn't confirmed, so check the pack label." : "These totals don't have to match, because setup can hold usable energy instead of rated energy. If you didn't expect this, check the labels."}`];
+}
+const rtRow = id => [...$('ucUnits').querySelectorAll('[data-rt]')].find(x => x.dataset.rt === id);
+function rtDraw() {
+  for (const u of UC.units) {
+    const row = rtRow(u.id), r = rtRead(u), seen = rtSeen(u); if (!row) continue;
+    row.hidden = r === undefined && !seen.length; if (row.hidden) continue;
+    if (r === undefined) { rtOnlySeen(row, u, seen); continue; }
+    if (!r || !r.list.length) {
+      const html = `<b>Pack capacities</b><p class="rs-note">${r?.missing ? RT_MISSING : r ? 'No packs found yet. They show here once RS485 reads them.' : "The pack list from the Pi couldn't be read. Nothing was changed."}</p>`;
+      if (row._sign !== html) row.innerHTML = row._sign = html;
+      continue;
+    }
+    const e = rtEdit(u, r), dirty = rtDirty(e), stale = dirty && e.base !== r.revision, held = !!(rsWork || rsGuide), inUse = rtBusy(u), full = r.list.every(a => e.pack[a]), lost = rtLost(r, e), found = r.list.filter(a => r.bms[a]);
+    rtBuild(row, JSON.stringify([r.list, seen.map(x => x.a)]), `<div class="rs-top"><b>Pack capacities</b><span class="tag"></span></div><p class="rt-lead"></p><div class="rt-packs">${r.list.map(a => `<div><label><span>${rtName(a)}</span><select data-pack="${a}" aria-describedby="rtHint-${esc(u.id)}-${a}"></select></label><small id="rtHint-${esc(u.id)}-${a}" data-hint="${a}"></small></div>`).join('')}</div>
+        <div class="uc-box rt-bms" data-t="offer" hidden><b></b><p></p><p></p><button type="button" data-t="use">Fill in BMS values</button></div><p class="rs-note" data-t="proof"></p>
+        <div class="rs-live"><div><b></b><span></span></div></div><p class="rs-note" data-t="note" role="status"></p>
+        <div class="rs-foot"><span data-t="why"></span><button type="button" data-t="undo"></button><button type="button" class="primary" data-t="save">Save capacities…</button></div><p class="rs-said" data-t="said" role="status"></p>${rtRawHtml(seen)}`);
+    rtRawDraw(row, seen);
+    const text = (el, v) => { if (el.textContent !== v) el.textContent = v; }, part = k => row.querySelector(`[data-t="${k}"]`);
+    text(row.querySelector('.tag'), dirty ? 'Not saved' : r.odd || r.moved.length ? 'Needs checking' : r.none ? 'Default' : 'Saved');
+    text(row.querySelector('.rt-lead'), `${r.none ? 'Optional. The charge estimate uses 75\u00a0Ah for every pack until you save something else.' : "For the Pi's own charge estimate."} Choose what each pack's label says${found.length ? ', or what its BMS reports' : ''}. HOST is the main unit's own battery. These are saved separately from the setup total.`);
+    for (const s of row.querySelectorAll('select')) {
+      const a = s.dataset.pack, v = e.pack[a] || 0, now = r.bms[a], was = rtBms(v) && rtBms(v) !== now ? rtBms(v) : 0, bad = lost.includes(a);
+      const opts = [...(v ? [] : [['', 'Choose…']]), ...[75, 60].map(x => [x, rtAh(x)]), ...(now ? [[`bms:${now}`, r.guess[a] ? `BMS ${rtWh(now)}, size unconfirmed` : rtAh(`bms:${now}`, r.size[a])]] : []), ...(was ? [[v, `${rtWh(was)}, ${v === r.now[a] ? 'saved' : 'earlier'} BMS value`]] : [])], had = JSON.stringify(opts);
+      if (s._opts !== had) { s._opts = had; s.replaceChildren(...opts.map(([x, t]) => new Option(t, x))); }
+      s.value = v || ''; s.disabled = held || stale || inUse || !r.ready; if (v && !bad) s.removeAttribute('aria-invalid'); else s.setAttribute('aria-invalid', 'true');
+      const hint = row.querySelector(`[data-hint="${a}"]`); hint.hidden = !(a in r.bms); hint.className = bad ? 'err' : '';
+      text(hint, bad && now ? `BMS now reports ${rtWh(now)}. Choose again.` : bad ? "BMS has no steady value now. Wait, or choose again." : now && r.size[a] && rtBms(v) === now ? r.guess[a] ? `${rtWh(r.size[a])} class (unconfirmed). The charge estimate uses ${rtWh(now)}.` : `Likely size. The charge estimate uses ${rtWh(now)}.` : now ? `${r.size[a] ? `Likely ${rtWh(r.size[a])} class${r.guess[a] ? ' (unconfirmed)' : ''} · ` : ''}BMS reports ${rtWh(now)}` : 'BMS: no steady value now');
+    }
+    const offer = part('offer'); offer.hidden = !r.none || dirty || !found.length || held || inUse || !r.ready;   // only while nothing is saved. It fills in the choices, and never saves
+    const sized = found.some(a => r.size[a]), [sizes, values] = offer.querySelectorAll('p');
+    text(offer.querySelector('b'), sized ? 'Likely pack sizes' : 'BMS readings available');
+    text(sizes, sized ? found.map(a => `${rtName(a)}\u00a0${r.size[a] ? `${rtWh(r.size[a])}\u00a0class${r.guess[a] ? '\u00a0(unconfirmed)' : ''}` : 'size\u00a0not\u00a0known'}`).join(' · ') : ''); sizes.hidden = !sized;
+    text(values, `Fill in the BMS readings shown above for the charge estimate. ${found.length < r.list.length ? 'The other packs keep 75\u00a0Ah. ' : ''}Review each pack before saving.`);
+    text(part('proof'), found.length || r.list.some(a => rtBms(e.pack[a])) ? `${r.list.some(a => r.guess[a]) ? RT_GUESS : 'Check the pack label to confirm its size.'} The BMS reading can differ from the label and doesn't measure usable AC energy.` : '');
+    const live = row.querySelector('.rs-live'), [tone, title, detail] = rtTotal(u, r, e);
+    live.className = `rs-live ${tone}`; text(live.querySelector('b'), title); text(live.querySelector('span'), detail);
+    const note = part('note'), bad = stale || r.odd || r.moved.length; note.className = bad ? 'rs-note err' : 'rs-note';
+    text(note, [stale && 'The saved capacities or the list of packs changed since you started. Load the current ones, then choose again.',
+        !stale && r.odd && r.list.some(a => !r.now[a]) && 'The saved capacities are missing a pack or have a value that can\u2019t be used.',
+        !stale && r.moved.length && `The BMS value changed after it was saved: ${r.moved.map(a => `${rtName(a)} ${rtWh(rtBms(r.now[a]))} → ${rtWh(r.bms[a])}`).join(', ')}. The saved capacity stays in use until you save another.`,
+        !stale && r.ready && r.extra.length && `Capacities are also saved for packs that aren't connected now (${r.extra.map(rtLabel).join(', ')}). Saving removes them.`,
+        inUse && `Pack capacities can\u2019t be changed while a NUT client is logged in to ${u.name}.`,
+        r.missing ? RT_MISSING : !r.ready && "These can't be changed right now. RS485 must be reading every pack first."].filter(Boolean).join(' '));
+    row.querySelector('.rs-foot').hidden = !dirty && !((r.odd || r.moved.length) && r.ready);
+    text(part('why'), stale ? 'Not saved.' : !full ? 'Choose a capacity for each pack.' : lost.length ? `Choose again for ${lost.map(rtName).join(', ')}.` : dirty ? 'Not saved yet.' : 'Check each pack, then save.');
+    const undo = part('undo'); undo.hidden = !dirty; undo.disabled = held; text(undo, stale ? 'Load current' : 'Undo');
+    part('save').disabled = held || stale || inUse || !r.ready || !full || lost.length > 0;
+    const said = part('said'); said.className = `rs-said ${e.said?.[1] ? 'sp-ok' : 'sp-bad'}`; text(said, e.said?.[0] || '');
+  }
+}
+const rtFocus = (id, ...keys) => { const row = rtRow(id); for (const k of keys) { const b = row?.querySelector(k); if (b && !b.disabled && b.offsetWidth) return b.focus(); } };
+function rtSave(id) {
+  const u = rsUnit(id), r = rtRead(u), e = r && rtEdit(u, r); if (!e || ucOp || rsWork || rsGuide) return;
+  if (rtBusy(u) || !r.ready || e.base !== r.revision || !r.list.every(a => e.pack[a]) || rtLost(r, e).length || (!rtDirty(e) && !r.odd)) return rtDraw();
+  const pack = Object.fromEntries(r.list.map(a => [a, e.pack[a]])), revision = e.base, name = esc(u.name), [tone, title, detail] = rtTotal(u, r, e);
+  rsAsk({
+    title: `Save pack capacities for ${name}?`,
+    html: `<dl class="rt-ask">${r.list.map(a => `<dt>${rtName(a)}</dt><dd>${pack[a] === r.now[a] ? rtAh(pack[a], rtClass(r, a, pack[a]), rtGuess(r, a, pack[a])) : `${rtBms(r.now[a]) ? rtWh(rtBms(r.now[a])) : r.now[a] ? `${r.now[a]}\u00a0Ah` : 'Not set'} → <b>${rtAh(pack[a], rtClass(r, a, pack[a]), rtGuess(r, a, pack[a]))}</b>`}</dd>`).join('')}</dl>
+      <div class="uc-box${tone === 'warn' ? ' warn' : ''}"><b>${esc(title)}</b><p>${esc(detail)}</p></div>
+      ${r.list.some(a => rtBms(pack[a])) ? `<div class="uc-box"><b>The BMS values are used to estimate charge</b><p>They're what the packs report, not a measurement, and may not be usable AC energy.${r.list.some(a => rtClass(r, a, pack[a])) ? ' The size classes are likely matches and are not saved.' : ''}${r.list.some(a => rtGuess(r, a, pack[a])) ? ` ${RT_GUESS}` : ''}</p></div>` : ''}
+      <p>The Pi recalculates its existing charge estimates with these capacities. The total from setup stays as it is${r.list.some(a => rtBms(pack[a])) ? `, but shutdown points can't go above the estimate total of ${rtWh(rtSum(r, e))} either` : ''}. This doesn't turn on shutdown or power control.</p>${ucDirty() ? "<p>Your unsaved names and codes stay on the page. This doesn't save them.</p>" : ''}`,
+    tick: `Every pack of ${name} is connected, and I checked each capacity ${r.list.some(a => rtBms(pack[a])) ? 'against the pack label or the BMS value' : 'against the label on the pack'}.`, go: 'Save capacities',
+    run: async op => {
+      const tell = (t, ok) => { const now = rtEdits.get(id); if (now) now.said = [t, ok]; };
+      if (rtRead(rsUnit(id))?.revision !== revision) return tell('Nothing was saved.', false);   // changed while this was open
+      if (rtBusy(rsUnit(id))) return tell('Nothing was saved.', false);   // a client logged in meanwhile
+      if (rtLost(rtRead(rsUnit(id)), { pack }).length) return tell('Nothing was saved. A BMS value changed while this was open. Choose again.', false);
+      try {
+        const d = await rsPost('/api/setup/ratings', { id, revision, pack_ah: pack, acknowledge: true }, 30000);
+        if (d.ok !== true) throw Error();
+      } catch (x) {
+        tell(x.answered ? `Not saved. ${x.message}` : 'No clear answer, so these may or may not be saved. Check the capacities above before you try again.', false);
+        await rsReload(op); const held = x.answered ? '' : await spReload(); if (held) tell(`No clear answer, so these may or may not be saved. Check the capacities above before you try again.${held}`, false); return;
+      }
+      const now = rsUnit(id).rs485.ratings; now.saved = rsUnit(id).rs485.saved_ratings = pack; now.ready = false;   // no second save until the new revision is here
+      rtEdits.set(id, { base: revision, from: pack, pack: { ...pack }, said: ['Saved. The charge estimates use these capacities.', true] });
+      const fresh = await rsReload(op), limit = await spReload();   // BMS values can also move the upper limit of the shutdown points
+      if (!fresh || limit) tell(`${fresh ? 'Saved. The charge estimates use these capacities.' : "Saved, but the status didn't refresh. It tries again shortly."}${limit}`, true);
+      loadAudit();
+    },
+    after: () => { rsDraw(); rtFocus(id, '[data-t=save]', '[data-t=undo]', 'select'); },
+  });
+}
+$('ucUnits').addEventListener('change', e => {
+  const s = e.target.closest('[data-rt] select'); if (!s) return;
+  const u = rsUnit(s.closest('[data-rt]').dataset.rt), r = rtRead(u); if (!r) return;
+  const x = rtEdit(u, r); x.pack[s.dataset.pack] = rtBms(s.value) ? s.value : Number(s.value); x.said = null; rtDraw();
+});
+$('ucUnits').addEventListener('click', e => {
+  const b = e.target.closest('[data-rt] button[data-t]'); if (!b || ucOp) return;
+  const id = b.closest('[data-rt]').dataset.rt;
+  if (b.dataset.t === 'save') return rtSave(id);
+  if (b.dataset.t === 'use') {
+    const u = rsUnit(id), r = rtRead(u); if (!r?.none) return;
+    const x = rtEdit(u, r); for (const a of r.list) if (r.bms[a]) x.pack[a] = `bms:${r.bms[a]}`;
+    x.said = null; rtDraw(); return rtFocus(id, '[data-t=save]', 'select');
+  }
+  rtEdits.delete(id); rtDraw(); rtFocus(id, 'select');
+});
+// ---- Capacity test: optional, before production. The owner switches utility power by hand; this page only starts, watches, stops and saves.
+// The Pi keeps the run, so closing this or the page doesn't stop it. Status is only asked for while a unit's test is open.
+const CT_STATES = ['idle', 'waiting', 'ready', 'running', 'reserve', 'complete', 'failed', 'saved'], CT_POLL = 5000;
+const ctTests = new Map();               // unit id: { open, mode, fresh, test, stale, busy, seq, timer, said: [text, ok] }
+const ctOf = id => { if (!ctTests.has(id)) ctTests.set(id, { open: false, mode: 'reserve', fresh: false, test: null, stale: '', busy: false, seq: 0, timer: 0, said: null }); return ctTests.get(id); };
+const ctNum = (v, unit, places = 1) => `${v.toLocaleString('en-US', { maximumFractionDigits: places })}\u00a0${unit}`;
+const ctLive = t => !!t && ['waiting', 'ready', 'running', 'complete'].includes(t.state);   // still holds a run that stopping would lose
+const ctRow = id => [...$('ucUnits').querySelectorAll('[data-ct]')].find(x => x.dataset.ct === id);
+const ctFocus = (id, ...keys) => { const row = ctRow(id); for (const k of keys) { const b = row?.querySelector(`[data-c="${k}"]`); if (b && !b.disabled && b.offsetWidth) return b.focus(); } };
+function ctPacks(m) {                    // [name, Ah, Wh] with HOST first. Throws when it makes no sense
+  if (!m || typeof m !== 'object' || Array.isArray(m)) throw Error();
+  return Object.keys(m).sort((a, b) => (b === 'FF') - (a === 'FF') || (a < b ? -1 : 1)).map(a => {
+    const { ah, wh } = m[a] || {}; if (!/^(FF|0[0-5])$/.test(a) || ![ah, wh].every(v => typeof v === 'number' && Number.isFinite(v))) throw Error();
+    return [rtName(a), ah, wh];
+  });
+}
+function ctRead(d) {
+  try {
+    const t = d.test; if (d.ok !== true || !CT_STATES.includes(t.state)) throw Error();
+    return { state: t.state, full: t.mode === 'full', reason: rsPlain(t.reason), seconds: Number.isFinite(t.seconds) && t.seconds >= 0 ? t.seconds : 0,
+      low: typeof t.low_v === 'number' && Number.isFinite(t.low_v) ? t.low_v : null, packs: ctPacks(t.packs || {}), token: typeof t.token === 'string' ? t.token : '' };
+  } catch (x) { throw Object.assign(Error("The test status from the Pi couldn't be read."), { said: true }); }
+}
+function ctTake(s, t) {
+  if (s.test && s.test.token !== t.token) s.fresh = false;   // another run, maybe started elsewhere
+  s.test = t; s.stale = ''; if (ctLive(t)) s.fresh = false;
+}
+async function ctStatus(id) {            // an answer that a newer request overtook is dropped
+  const s = ctOf(id), me = ++s.seq; clearTimeout(s.timer);
+  try { const t = ctRead(await rsPost('/api/setup/calibration', { id, action: 'status' }, 15000)); if (s.seq !== me) return; ctTake(s, t); }
+  catch (x) { if (s.seq !== me) return; s.stale = x.said ? x.message : "The Pi didn't answer."; }
+  ctDraw(); ctNext(id);
+}
+function ctNext(id) {
+  const s = ctOf(id); clearTimeout(s.timer);
+  if (s.open && !s.busy && UC?.units.some(u => u.id === id)) s.timer = setTimeout(() => ctStatus(id), CT_POLL);
+}
+async function ctSend(id, body) {        // start, cancel or save. A refusal goes to the open dialog; no clear answer is never read as done
+  const s = ctOf(id); s.seq++; clearTimeout(s.timer); s.busy = true; s.said = null; ctDraw();
+  try { ctTake(s, ctRead(await rsPost('/api/setup/calibration', { id, ...body }, 30000))); return true; }
+  catch (x) {
+    if (x.answered) throw x;
+    s.said = ['No clear answer, so this may or may not have worked. Check the status above before you try again.', false]; s.stale = "The Pi didn't confirm the last action."; return false;
+  } finally { s.busy = false; ctDraw(); if (s.open) ctStatus(id); }
+}
+function ctWhy(u, s, clear) {            // why a test can't start or be saved, or its result cleared, right now. Clearing works with packs missing
+  return s.stale ? '' : UC.pending ? 'Wait until the monitor has refreshed.' : rsStale ? "The unit status didn't refresh. Try again when it does."
+    : rsWork || rsGuide || (u.rs485 && rsChanged(rsEdit(u))) ? 'Finish or undo the adapter change first.' : !clear && !u.rs485?.ok ? 'RS485 must be reading every pack first.' : rtBusy(u) ? `Disconnect the NUT clients logged in to ${u.name} first.` : '';
+}
+const ctSame = (s, was) => { if (s.stale || !s.test || s.test.token !== was.token || s.test.state !== was.state) throw Object.assign(Error('The test changed while this was open. Cancel and check its status.'), { answered: true }); };
+const CT_WAIT = 'Then wait until recovery finishes and the Overview shows normal monitoring.';
+const CT_BACK = 'Restore utility power yourself, then check that AC is on and stable.';
+function ctStart(id) {
+  const u = rsUnit(id), s = ctOf(id), was = s.test, mode = s.mode, full = mode === 'full'; if (!u || !was || ctLive(was) || s.busy || s.stale || ctWhy(u, s)) return;
+  rsAsk({
+    title: `Start the ${full ? 'full test' : 'reserve check'} for ${esc(u.name)}?`,
+    html: `<p>${full ? 'This empties the battery until the unit turns its own AC output off. Everything plugged into it loses power.' : 'This drains the battery to the 3.10\u00a0V reserve. The result is never saved.'} It can take many hours.</p><div class="uc-box warn"><b>Not for a unit in production</b><p>Starting switches nothing. You disconnect and restore utility power yourself.</p></div>`,
+    tick: ['This unit is on the bench with a safe, isolated load. Nothing important depends on it.', 'No NUT clients are connected, and shutdown and AC control are disarmed.',
+      'The Pi and its network have independent power for the whole test, not from this unit.', "Utility power and the unit's AC output are on now.", "I'll supervise the whole test, and restore power when it finishes, fails or is stopped."],
+    go: full ? 'Start full test' : 'Start reserve check',
+    run: async () => { ctSame(s, was); await ctSend(id, { action: 'start', mode, acknowledge: true }); loadAudit(); },
+    after: () => { ctDraw(); ctFocus(id, 'cancel', 'start', 'open'); },
+  });
+}
+function ctCancel(id) {
+  const u = rsUnit(id), s = ctOf(id), was = s.test; if (!u || !ctLive(was) || s.busy) return;
+  const done = was.state === 'complete';
+  rsAsk({
+    title: done ? 'Discard this result?' : `Stop the test for ${esc(u.name)}?`, html: `<p>${done ? 'The measured capacities are lost. You would have to run the full test again.' : `The run so far is lost. Stopping doesn't switch any power. ${CT_BACK}`}</p>`,
+    go: done ? 'Discard result' : 'Stop test', danger: true,
+    run: async () => {                   // allowed on an old status: stopping is always the safe way out, and the token names the run
+      if (s.test?.token !== was.token) ctSame(s, was);
+      if (await ctSend(id, { action: 'cancel', token: was.token })) s.said = [done ? 'Result discarded. Nothing was saved.' : `Test stopped. ${CT_BACK}`, true]; loadAudit();
+    },
+    after: () => { ctDraw(); ctFocus(id, 'start', 'again', 'cancel', 'open'); },
+  });
+}
+const ctVolts = u => { const v = u.calibration?.thresholds?.nominal_v; return typeof v === 'number' && v > 0 ? v : 50.9; };
+function ctSave(id) {
+  const u = rsUnit(id), s = ctOf(id), was = s.test; if (!u || was?.state !== 'complete' || !was.full || s.busy || s.stale || ctWhy(u, s)) return;
+  rsAsk({
+    title: `Save measured capacities for ${esc(u.name)}?`,
+    html: `<dl>${was.packs.map(([n, ah]) => `<dt>${n}</dt><dd><b>${ctNum(ah, 'Ah')}</b></dd>`).join('')}</dl><p>The charge estimate will use these Ah at ${ctNum(ctVolts(u), 'V')}. The usable energy from setup stays the upper limit, and ${u.calibration ? 'the load-based shutdown rules stay' : 'the shutdown points keep their Wh'}.</p><div class="uc-box warn"><b>Keep the same battery packs and RS485</b><p>${u.calibration ? 'This migrated unit keeps its fixed pack list. If you clear the result later, it goes back to the migrated baseline.' : 'Saving locks this unit to these packs and RS485. To enter ratings by hand or change packs later, clear the measured capacities first.'}</p></div>`,
+    tick: ['At the end of the full test, I saw the unit turn its AC output off by itself. Nobody switched it off or shut it down.', 'Utility power and AC are back on and stable, recovery has finished and the Overview shows normal monitoring.'], go: 'Save capacities',
+    run: async op => { ctSame(s, was); const ok = await ctSend(id, { action: 'save', token: was.token, acknowledge: true }); await rsReload(op); const held = await spReload(); if (ok) { if (held) s.said = [`Saved.${held}`, true]; loadAudit(); } },
+    after: () => { ctDraw(); ctFocus(id, 'save', 'again', 'open'); },
+  });
+}
+function ctClear(id) {                   // back to the capacities from before the test. Tied to the saved result that was on screen
+  const u = rsUnit(id), s = ctOf(id), rev = u?.measurement_revision; if (!u?.measured || !rev || !s.test || ctLive(s.test) || s.busy || s.stale || ctWhy(u, s, true)) return;
+  let packs = []; try { packs = ctPacks(u.measured.packs); } catch (x) { /* still possible to clear */ }
+  rsAsk({
+    title: `Clear measured capacities for ${esc(u.name)}?`,
+    html: `${packs.length ? `<dl>${packs.map(([n, ah]) => `<dt>${n}</dt><dd>${ctNum(ah, 'Ah')}</dd>`).join('')}</dl>` : ''}<p>${u.calibration ? 'The charge estimate goes back to the migrated baseline capacities. The pack list and the RS485 requirement stay fixed. The shutdown settings don\'t change.'
+      : 'The charge estimate goes back to the capacities used before the test. You can then enter ratings by hand, change packs or change the RS485 connection. The shutdown points keep their Wh.'}</p><div class="uc-box warn"><b>This result can't be brought back</b><p>You would have to run the full test again.</p></div>`,
+    tick: ['Utility power and AC are on, the Overview shows normal monitoring, and shutdown and AC control are disarmed.'], go: 'Clear capacities', danger: true,
+    run: async op => {
+      if (s.stale || ctLive(s.test) || rsUnit(id)?.measurement_revision !== rev) throw Object.assign(Error('The test or the saved capacities changed while this was open. Cancel and check them.'), { answered: true });
+      const ok = await ctSend(id, { action: 'clear', acknowledge: true, revision: rev });
+      const fresh = await rsReload(op), gone = ok || (fresh && !rsUnit(id)?.measured), held = await spReload();
+      if (gone) s.said = [`Measured capacities cleared. ${u.calibration ? 'The migrated baseline is in use again.' : 'The earlier capacities are in use again.'}${held}`, true];
+      loadAudit();
+    },
+    after: () => { ctDraw(); ctFocus(id, 'clear', 'start', 'again', 'open'); },
+  });
+}
+function ctSays(t) {                     // [colour, title, what to do]
+  if (t.state === 'waiting') return ['', 'Waiting for every pack to be full', 'Leave utility power and AC on. Each pack must average 3.50\u00a0V per cell with under 0.5\u00a0A for 60\u00a0seconds.'];
+  if (t.state === 'ready') return ['warn', 'Ready: disconnect utility power now', 'Use your normal safe controls. Leave the AC output on. This page doesn\u2019t switch anything.'];
+  if (t.state === 'reserve' && !t.full) return ['good', 'Reserve check finished at 3.10\u00a0V', `The unit is still on battery until you act. ${CT_BACK} This result can't be saved.`];
+  if (t.state === 'running' || t.state === 'reserve') return ['', t.full ? 'Full test running' : 'Reserve check running', t.full ? "Stay with it until the unit turns its own AC output off. Don't switch AC off, restore utility power or charge it before then." : "Stay with it until the lowest cell reaches 3.10\u00a0V. Don't restore utility power or charge it before then."];
+  if (t.state === 'complete') return ['good', 'Full test complete', `${CT_BACK} ${CT_WAIT} After that, save the result or discard it.`];
+  if (t.state === 'failed') return ['warn', '⚠ The test didn\u2019t finish', `Nothing was saved. ${CT_BACK}`];
+  return ['good', 'Measured capacities saved', 'The charge estimate now uses them.'];
+}
+const ctHtml = (u, i) => !u.rs485 || typeof u.rs485 !== 'object' ? '' : `<div class="rs ct" role="group" aria-labelledby="ctTitle${i}" data-ct="${esc(u.id)}" hidden>
+    <div class="rs-top"><div><b id="ctTitle${i}">Capacity test</b><span data-c="sum"></span></div><button type="button" data-c="open" aria-expanded="false" aria-controls="ctBody${i}" aria-describedby="ctTitle${i}"></button></div>
+    <div id="ctBody${i}" data-c="body" hidden>
+      <div data-c="setup"><div class="sp-modes" role="group" aria-label="Type of test"><button type="button" data-c="reserve">Reserve check</button><button type="button" data-c="full">Full test</button></div>
+        <p class="rs-note" data-c="about"></p>
+        <ol><li>Before production, connect a safe, isolated bench load. Disconnect all NUT clients and keep shutdown and AC control disarmed. Power the Pi and its network from another source throughout.</li>
+          <li>Start with utility power and AC on. The Pi waits until every pack is full: 3.50&nbsp;V average per cell and under 0.5&nbsp;A for 60&nbsp;seconds.</li>
+          <li>When this page says Ready, disconnect utility power yourself with your normal safe controls.</li>
+          <li>Supervise the run. Don't charge the unit or interrupt the test. If the Pi or its monitor restarts, an unsaved run is lost.</li>
+          <li>When it finishes, fails or you stop it, restore utility power yourself and check that AC is on.</li></ol></div>
+      <div class="rs-live" data-c="live"><div><b role="status"></b><span></span></div></div>
+      <p class="rs-note err" data-c="reason"></p>
+      <dl data-c="facts"></dl>
+      <p class="rs-note err" data-c="stale" role="status"></p><p class="rs-note" data-c="why"></p>
+      <div class="rs-btns"><button type="button" class="primary" data-c="start"></button><button type="button" class="primary" data-c="save">Save capacities…</button><button type="button" data-c="cancel"></button><button type="button" data-c="again">New test</button></div>
+      <div class="rs-foot" data-c="saved"><span></span><button type="button" data-c="clear">Clear measured capacities…</button></div>
+      <p class="rs-said" data-c="said" role="status"></p></div></div>`;
+function ctDraw() {
+  for (const u of UC.units) {
+    const row = ctRow(u.id); if (!row) continue;
+    const s = ctOf(u.id), t = s.test, part = k => row.querySelector(`[data-c="${k}"]`), text = (el, v) => { if (el.textContent !== v) el.textContent = v; };
+    row.hidden = !rsSaved(u) && !s.open && !u.measured; if (row.hidden) continue;
+    let had = null; if (u.measured) try { had = ctPacks(u.measured.packs); } catch (x) { had = []; }
+    text(part('sum'), !s.open && ctLive(t) ? 'A test was in progress. Open to check it.' : had ? had.length ? `Measured: ${had.map(([n, ah, wh]) => `${n}\u00a0${ctNum(ah, 'Ah')} / ${ctNum(wh, 'Wh', 0)}`).join(' · ')}` : "The measured capacities couldn't be read." : 'Optional, before production. Measures what each pack really holds.');
+    const open = part('open'); text(open, s.open ? 'Close' : 'Open'); open.setAttribute('aria-expanded', s.open); part('body').hidden = !s.open; if (!s.open) continue;
+
+    const setup = !!t && !ctLive(t) && (t.state === 'idle' || s.fresh), why = ctWhy(u, s), shown = !!t && !setup;
+    part('setup').hidden = !setup;
+    for (const m of ['reserve', 'full']) { part(m).setAttribute('aria-pressed', s.mode === m); part(m).disabled = s.busy; }
+    text(part('about'), s.mode === 'full' ? "Runs from full until the unit turns its own AC output off, with utility power absent and the lowest cell at 2.85\u00a0V or less. Only a verified full test can be saved."
+      : "Runs from full until the lowest cell reaches 3.10\u00a0V, then the test finishes by itself. The unit stays on battery until you restore utility power. A good first try, but it's never saved.");
+    const live = part('live'), [tone, title, detail] = shown ? ctSays(t) : ['', t ? '' : s.stale ? 'Status not available' : 'Checking the test status…', '']; live.hidden = !title;
+    live.className = `rs-live ${s.stale ? '' : tone}`; text(live.querySelector('b'), s.stale && t ? `Last known: ${title}` : title); text(live.querySelector('span'), detail);
+    text(part('reason'), shown ? t.reason : '');
+    part('reason').className = t?.state === 'failed' ? 'rs-note err' : 'rs-note';
+
+    const min = Math.floor((t?.seconds || 0) / 60), counted = shown && !['waiting', 'ready'].includes(t.state), facts = !counted ? [] : [
+      ...(t.state === 'saved' ? [] : [['Time on battery', min >= 60 ? `${Math.floor(min / 60)}\u00a0h ${min % 60}\u00a0min` : `${min}\u00a0min`], ['Lowest cell', t.low === null ? 'Not known' : `${t.low.toFixed(3)}\u00a0V`]]),
+      ...t.packs.map(([n, ah, wh]) => [n, `${ctNum(ah, 'Ah')} · ${ctNum(wh, 'Wh', 0)}`])], dl = part('facts'), sign = JSON.stringify(facts);
+    dl.hidden = !facts.length;
+    if (dl._sign !== sign) { dl._sign = sign; dl.replaceChildren(...facts.flatMap(([k, v]) => ['dt', 'dd'].map((n, i) => { const x = document.createElement(n); x.textContent = i ? v : k; return x; }))); }
+
+    text(part('stale'), s.stale ? `${s.stale} This page tries again by itself.${ctLive(t) ? ' The test may have moved on, so check the unit itself.' : ''}` : '');
+    const save = shown && t.state === 'complete' && t.full;
+    text(part('why'), setup || save ? why : '');
+    const show = (k, on, off, label) => { const b = part(k); b.hidden = !on; b.disabled = !!off; if (label) text(b, label); };
+    show('start', setup, s.busy || s.stale || why, s.mode === 'full' ? 'Start full test…' : 'Start reserve check…');
+    show('save', save, s.busy || s.stale || why);
+    show('cancel', ctLive(t), s.busy || !t?.token, t?.state === 'complete' ? 'Discard result…' : 'Stop test…');
+    show('again', shown && !ctLive(t) && !(t.state === 'reserve' && t.full), s.busy);
+    const lock = part('saved'), stop = ctWhy(u, s, true); lock.hidden = !u.measured || !t || ctLive(t);
+    text(lock.querySelector('span'), `${u.calibration ? 'Clearing goes back to the migrated baseline. The pack list and RS485 stay fixed. The shutdown settings don\'t change.' : 'This unit is locked to the measured packs and RS485. Clear the result to enter ratings by hand or change packs.'}${stop && stop !== why ? ` ${stop}` : ''}`);
+    show('clear', true, s.busy || s.stale || stop || !u.measurement_revision);
+    const said = part('said'); said.className = `rs-said ${s.said?.[1] ? 'sp-ok' : 'sp-bad'}`; text(said, s.said?.[0] || '');
+  }
+}
+$('ucUnits').addEventListener('click', e => {
+  const b = e.target.closest('[data-ct] button[data-c]'); if (!b || ucOp) return;
+  const id = b.closest('[data-ct]').dataset.ct, s = ctOf(id), k = b.dataset.c;
+  if (k === 'open') { s.open = !s.open; s.said = null; s.fresh = false; s.seq++; clearTimeout(s.timer); ctDraw(); if (s.open) ctStatus(id); }
+  else if (k === 'reserve' || k === 'full') { s.mode = k; ctDraw(); }
+  else if (k === 'again') { s.fresh = true; s.said = null; ctDraw(); ctFocus(id, 'reserve'); }
+  else if (k === 'start') ctStart(id);
+  else if (k === 'cancel') ctCancel(id);
+  else if (k === 'save') ctSave(id);
+  else if (k === 'clear') ctClear(id);
+});
+// ---- The one password every NUT client signs in with. It is only ever in the dialog's boxes: never stored, logged or put in a URL.
+// The Pi checks the rules again (no clients, not armed, normal grid). This page only knows who is logged in.
+const npBusy = () => UC.units.filter(rtBusy);
+function npDraw() {
+  const nut = ME_GLOBAL && ME?.unit_config === true && UC.units.some(u => u.nut_ids?.length), busy = nut ? npBusy() : [];
+  $('npRow').hidden = !nut; $('npOpen').disabled = busy.length > 0; $('npCheck').hidden = !busy.length;
+  const t = busy.length ? `A NUT client is logged in to ${busy.map(u => u.name).join(' and ')}. Stop the NUT client on every machine, then check again.` : '';
+  if ($('npNote').textContent !== t) $('npNote').textContent = t;
+}
+function npMake() {                      // 24 characters, none that look alike; the same as in setup
+  const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789-_';   // 59 characters
+  let s = '';
+  while (s.length < 24) for (const b of crypto.getRandomValues(new Uint8Array(32))) if (b < 236 && s.length < 24) s += abc[b % 59];
+  return s;
+}
+function npReset() {
+  if (!UC || ucOp || $('npRow').hidden || npBusy().length) return;
+  $('npDone').hidden = true;
+  const d = document.createElement('dialog'); d.className = 'map np'; d.setAttribute('aria-labelledby', 'npTitle');
+  const tick = (id, text) => `<label class="np-tick"><input type="checkbox" id="${id}" aria-describedby="${id}-e"> <span>${text}</span></label><div class="sp-err" id="${id}-e"></div>`;
+  d.innerHTML = `<form novalidate autocomplete="off"><h4 id="npTitle">Reset the NUT client password</h4>
+    <div class="uc-box warn"><b>This affects every NUT client</b><p>All shutdown groups and all units share the user “monitor”. The old password stops working, and no client can sign in again until you give it the new one.</p></div>
+    <div class="uc-box" style="margin-top:10px"><b>The Pi only allows this when</b><ul><li>no NUT client is connected</li><li>shutdown and AC control are not armed</li><li>every unit is on normal grid power</li></ul></div>
+    <label for="npAdmin">Your admin password</label><input id="npAdmin" type="password" autocomplete="current-password" aria-describedby="npAdmin-e"><div class="sp-err" id="npAdmin-e"></div>
+    <label for="npNew">New password for “monitor”</label>
+    <div class="np-in"><input id="npNew" class="np-pw" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="npNew-h npNew-e"><button type="button" id="npShow" aria-pressed="false" aria-label="Show new password">Show</button><button type="button" id="npGen">Generate</button></div>
+    <div class="sp-hint" id="npNew-h">Paste your own or generate one. 16 to 128&nbsp;characters, without spaces, quotes, # or \\.</div><div class="sp-err" id="npNew-e"></div>
+    ${tick('npSaved', "I saved the new password somewhere safe. This page won't show it again.")}
+    ${tick('npClients', "I'll update every NUT client with it, including any that are switched off now.")}
+    <div class="err" role="alert"></div>
+    <div class="btns"><button type="button" id="npCancel">Cancel</button><button class="primary" id="npGo">Reset password</button></div></form>`;
+  $('unitConfig').append(d);
+  const q = s => d.querySelector(s), admin = q('#npAdmin'), pw = q('#npNew'), saved = q('#npSaved'), clients = q('#npClients'), out = q('.err'), all = [...d.querySelectorAll('input, button')];
+  let busy = false, gone = false;
+  const show = on => { pw.type = on ? 'text' : 'password'; q('#npShow').textContent = on ? 'Hide' : 'Show'; q('#npShow').setAttribute('aria-pressed', on); };
+  const mark = (e, why) => { e.setAttribute('aria-invalid', 'true'); q(`#${e.id}-e`).textContent = why; };
+  const unmark = e => { e.removeAttribute('aria-invalid'); q(`#${e.id}-e`).textContent = ''; };
+  const wipe = () => { admin.value = pw.value = ''; saved.checked = clients.checked = false; show(false); };
+  const lock = on => { busy = on; all.forEach(e => { e.disabled = on; }); q('#npGo').textContent = on ? 'Resetting…' : 'Reset password'; };
+  const close = () => { if (gone) return; gone = true; wipe(); if (d.open) d.close(); d.remove(); ($('npDone').hidden ? $('npOpen').disabled ? $('npCheck') : $('npOpen') : $('npDone')).focus(); };
+  q('#npCancel').onclick = d.onclose = close; d.oncancel = e => { if (busy) e.preventDefault(); };
+  q('#npShow').onclick = () => show(pw.type === 'password');
+  q('#npGen').onclick = () => { pw.value = npMake(); unmark(pw); saved.checked = false; show(true); out.textContent = ''; pw.focus(); pw.select(); };
+  d.addEventListener('input', e => { unmark(e.target); if (e.target === pw) saved.checked = false; out.textContent = ''; });   // another password: save that one too
+  q('form').onsubmit = async e => {
+    e.preventDefault(); if (busy || ucOp) return;
+    const boxes = [admin, pw, saved, clients], next = pw.value; boxes.forEach(unmark); out.textContent = '';
+    if (!admin.value) mark(admin, 'Enter your admin password.');
+    if (next.length < 16 || next.length > 128) mark(pw, 'Use 16 to 128 characters.');
+    else if (!/^[!-~]+$/.test(next) || /["'\\#]/.test(next)) mark(pw, 'Use letters, numbers and symbols, without spaces, quotes, # or \\.');
+    else if (next === admin.value) mark(pw, 'Use a different password from your admin password.');
+    if (!saved.checked) mark(saved, 'Save the new password first, then tick this box.');
+    if (!clients.checked) mark(clients, 'Tick this box to continue.');
+    const bad = boxes.find(b => b.hasAttribute('aria-invalid')); if (bad) return bad.focus();
+    const op = ucBegin(), sent = rsPost('/api/setup/nut-password', { admin_password: admin.value, password: next, acknowledge: true }, 60000);
+    wipe(); lock(true);
+    let why = '';
+    try { if ((await sent).ok !== true) throw Error(); }
+    catch (x) {
+      why = x.answered ? `Not changed. ${x.message} Enter both passwords again to retry.`
+        : `${x.said ? `${x.message} ` : ''}No clear answer, so the password may or may not have changed. Keep both the old and the new one until a NUT client signs in.`;
+    }
+    ucEnd(op); lock(false);
+    if (!why) {
+      $('npDone').innerHTML = `<b>Password reset</b><p>The old password no longer works. Update “monitor” on every NUT client, then start each one and check that it signs in.</p><p>Download a new encrypted backup too. Older backups still hold the old password.${$('fleet').style.display === 'none' ? '' : ' <a class="lk" href="#fleet">Go to backups</a>'}</p>`;
+      $('npDone').hidden = false; close(); return loadAudit();
+    }
+    out.textContent = why; admin.focus(); out.scrollIntoView({ block: 'nearest' }); ucMapCheck();   // who is logged in may have changed
+  };
+  d.showModal(); admin.focus();
+}
+$('npOpen').onclick = npReset;
+$('npCheck').onclick = async () => { const b = $('npCheck'); b.disabled = true; b.textContent = 'Checking…'; await ucMapCheck(); b.disabled = false; b.textContent = 'Check again'; if (b.hidden) $('npOpen').focus(); else b.focus(); };
 function ucCollect() {                   // the edited fields, or null with each problem marked
-  $('ucForm').querySelectorAll('[aria-invalid]').forEach(e => spUnfail(e.id));
+  ucBad().forEach(e => spUnfail(e.id));
   const now = ucNow(), seen = new Map();
   const name = (id, v) => { if (!v) spFail(id, 'Enter a name.'); else if (!UC_NAME.test(v)) spFail(id, 'Use up to 64 letters, numbers, spaces and these symbols: . ( ) + / - _'); };
   const code = (id, v) => { if (!UC_CODE.test(v)) spFail(id, 'Use 1 to 16 letters (A–Z), numbers or underscores.'); else if (v.toUpperCase() === 'ALL') spFail(id, 'ALL is reserved. Use another code.'); };
@@ -1227,7 +2283,7 @@ function ucCollect() {                   // the edited fields, or null with each
     name(`ucName${i}`, u.name); code(id, u.short_code);
     if (k && seen.has(k)) spFail(id, `${seen.get(k)} already uses this code.`); else seen.set(k, u.name || `Unit ${i + 1}`);
   });
-  return $('ucForm').querySelector('[aria-invalid]') ? null : now;
+  return ucBad().length ? null : now;
 }
 const ucGroup = id => id.slice(id.lastIndexOf('-') + 1);   // codes and group IDs have no hyphen
 function ucReviewShow(d) {               // d: what the server would save
@@ -1268,7 +2324,7 @@ $('ucForm').oninput = e => { if (e.target.id) spUnfail(e.target.id); ucSay('', t
 $('ucForm').onsubmit = async e => {
   e.preventDefault(); if (ucOp) return;
   const now = ucCollect();
-  if (!now) { ucSay('Check the marked fields.', false); return $('ucForm').querySelector('[aria-invalid]').focus(); }
+  if (!now) { ucSay('Check the marked fields.', false); return ucBad()[0].focus(); }
   if (!ucDirty()) return ucSay('Nothing to review. No name or code was changed.', true);
   const op = ucBegin(), sent = { revision: UC.revision, ...now }; let bad = true;
   ucSay('Checking…', true);
@@ -1291,7 +2347,7 @@ $('ucApply').onclick = async () => {     // exactly what was previewed, plus the
   ucSay('Saving…', true, false, true);
   try {
     const d = await ucCall(body); if (ucOp !== op) return;
-    done = true; ucBack(); ucFill(d, before); ucSay(d.pending ? 'Saved.' : 'Saved and in use.', true); loadAudit();
+    done = true; ucBack(); ucFill(d, before); ucSay(d.pending ? 'Saved.' : 'Saved and in use.', true); spReload(); loadAudit();
   } catch (x) { if (ucOp === op) ucSay(x.answered ? `Not saved. ${x.message}` : "No clear answer, so these changes may or may not be saved. Load the saved settings to check.", false, true, true); }
   finally { if (ucEnd(op)) $(done ? 'ucReview' : 'ucApply').focus(); }
 };
@@ -1307,17 +2363,28 @@ $('unitConfig').addEventListener('click', async e => {
 });
 
 // ---- Notifications: per-site alert settings and the shared channels
+// Site Alerts is never redrawn while a value there is being typed or saved. The refresh is owed instead, and happens when that ends.
+let naAsk = 0, naSaving = 0, naOwed = false;
+const naBusy = () => naSaving > 0 || [...$('siteAlerts').querySelectorAll('input')].some(i => i === document.activeElement || i.value !== i.defaultValue);
+$('siteAlerts').addEventListener('focusout', () => setTimeout(() => { if (naOwed && !naBusy()) loadNotify(); }));
 async function loadNotify() {
-  const named = ucNamed;
+  const ask = ++naAsk, named = ucNamed;
+  if (naBusy()) { naOwed = true; return; }
   const r = await fetch('/api/notify'); if (!r.ok) return;
   const d = await r.json();
+  if (ask !== naAsk) return;                     // a later request has newer values
+  if (naBusy()) { naOwed = true; return; }       // these may be out of date by the time it's safe, so ask again then
+  naOwed = false;
+  const at = $('siteAlerts').contains(document.activeElement) ? document.activeElement : null, atSite = at?.closest('tr')?.dataset.site;
   const mute = s => s.mute ? `<span class="pill" style="background:#3a4a63" title="${esc(s.mute.by)}${s.mute.note ? ': ' + esc(s.mute.note) : ''}">Muted until ${hm(s.mute.until)}</span> <button data-unmute="${esc(s.id)}">End</button> <button data-mute="${esc(s.id)}" data-name="${esc(s.name)}">Extend…</button>`
     : `<button data-mute="${esc(s.id)}" data-name="${esc(s.name)}">Mute For…</button>`;
   $('siteAlerts').innerHTML = `<tr><th>Site</th><th>Alert After</th><th>Pushover Repeats</th><th>Email Reminder</th><th class="num">Email Recipients</th><th>Maintenance</th><th>Send Test</th></tr>` +
     d.sites.map(s => `<tr data-site="${esc(s.id)}"><td><b>${esc(s.name)}</b></td>
-      <td><input class="n" data-k="after_s" value="${s.after_s}"> s</td><td><input class="n" data-k="po_min" value="${s.po_min}"> min</td>
-      <td><input class="n" data-k="email_min" value="${s.email_min}"> min</td><td class="num">${s.recipients}</td><td>${mute(s)}</td>
-      <td><a href="#" class="lk" data-test="pushover">Pushover</a> · <a href="#" class="lk" data-test="email">Email Me</a></td></tr>`).join('');
+      <td><span><input class="n" data-k="after_s" inputmode="numeric" aria-label="Alert after, seconds: ${esc(s.name)}" value="${s.after_s}"> s</span></td><td><span><input class="n" data-k="po_min" inputmode="numeric" aria-label="Pushover repeats, minutes: ${esc(s.name)}" value="${s.po_min}"> min</span></td>
+      <td><span><input class="n" data-k="email_min" inputmode="numeric" aria-label="Email reminder, minutes: ${esc(s.name)}" value="${s.email_min}"> min</span></td><td class="num">${s.recipients}</td><td><span>${mute(s)}</span></td>
+      <td><span><a href="#" class="lk" data-test="pushover">Pushover</a> · <a href="#" class="lk" data-test="email">Email Me</a></span></td></tr>`).join('');
+  stack('siteAlerts');
+  if (atSite) $('siteAlerts').querySelector(`tr[data-site="${CSS.escape(atSite)}"]`)?.querySelector(at.dataset.test ? `[data-test="${at.dataset.test}"]` : at.dataset.unmute ? '[data-unmute], [data-mute]' : '[data-mute]')?.focus({ preventScroll: true });
   if (named !== ucNamed) ucLabels();
   if (!d.channels) return;
   const c = d.channels, p = c.pushover;
@@ -1325,10 +2392,15 @@ async function loadNotify() {
     <span class="k">Pushover this month</span><span>${p.quota && p.quota.remaining != null ? `${(p.quota.limit - p.quota.remaining).toLocaleString()} sent · ${p.quota.remaining.toLocaleString()} left` : '—'}</span>`;
 }
 $('siteAlerts').onchange = async e => {
-  const k = e.target.dataset.k; if (!k) return;
-  const site = e.target.closest('tr').dataset.site;
-  const r = await post(`/api/notify/${encodeURIComponent(site)}`, { [k]: e.target.value });
-  say('nmsg', r.ok ? 'Saved.' : await err(r), r.ok); loadNotify(); loadAudit();
+  const i = e.target, k = i.dataset.k; if (!k) return;
+  const site = i.closest('tr').dataset.site, sent = i.value, turn = i.naTurn = (i.naTurn || 0) + 1;
+  let ok = false, text = "The server didn't answer. Check the value and try again.";
+  naSaving++;
+  try { const r = await post(`/api/notify/${encodeURIComponent(site)}`, { [k]: sent }); text = r.ok ? 'Saved.' : await err(r); ok = r.ok; } catch (x) { /* said below */ }
+  naSaving--;
+  // Settle this field, unless it was changed again meanwhile: the redraw may have to wait for another one
+  if (turn === i.naTurn) { if (ok) i.defaultValue = sent; else if (i.value === sent) i.value = i.defaultValue; }
+  say('nmsg', text, ok); loadNotify(); loadAudit();
 };
 $('siteAlerts').onclick = async e => {
   const b = e.target.closest('[data-mute], [data-unmute], [data-test]'); if (!b) return;
@@ -1344,7 +2416,8 @@ $('siteAlerts').onclick = async e => {
 async function loadAudit() {
   const a = await (await fetch('/api/audit')).json();
   $('audit').innerHTML = `<tr><th>Time</th><th>User</th><th>Site</th><th>Action</th><th>Detail</th><th>From</th></tr>` +
-    a.map(x => `<tr><td class="muted">${esc(x.ts.replace('T', ' '))}</td><td>${esc(x.username)}</td><td>${esc(x.site || '')}</td><td>${esc(x.action)}</td><td class="muted wrap">${esc(x.detail || '').replace(/(\d) (%|V|W|Wh|kWh|mV|A|Ah|Hz|°C|ms|s|min|h|d)(?![\w])/g, '$1\u00a0$2')}</td><td class="muted">${esc(x.ip || '')}${x.net ? `<br><small>${esc(x.net)}</small>` : ''}</td></tr>`).join('');
+    (a.length ? '' : '<tr><td class="muted" colspan="6">No activity yet.</td></tr>') + a.map(x => `<tr><td class="muted">${esc(x.ts.replace('T', ' '))}</td><td>${esc(x.username)}</td><td>${esc(x.site || '')}</td><td>${esc(x.action)}</td><td class="muted wrap">${esc(x.detail || '').replace(/(\d) (%|V|W|Wh|kWh|mV|A|Ah|Hz|°C|ms|s|min|h|d)(?![\w])/g, '$1\u00a0$2')}</td><td class="muted">${x.ip || x.net ? `<span>${esc(x.ip || '')}${x.net ? `<br><small>${esc(x.net)}</small>` : ''}</span>` : ''}</td></tr>`).join('');
+  stack('audit');
 }
 load();
 </script>

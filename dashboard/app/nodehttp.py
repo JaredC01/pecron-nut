@@ -26,7 +26,7 @@ LOCAL = ("127.0.0.1", "localhost", "::1")
 
 class CertChanged(OSError):
     def __init__(self, hostport, pinned, seen):
-        super().__init__(f"node certificate changed at {hostport}: not connecting until a global admin trusts the new one")
+        super().__init__(f"node certificate changed at {hostport}: connection blocked until the new certificate is trusted here")
         self.hostport, self.pinned, self.seen = hostport, pinned, seen
 
 

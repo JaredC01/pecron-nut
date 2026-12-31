@@ -1,4 +1,4 @@
-"""Read-only push links. Invitations, local admin sessions and report tokens are distinct."""
+"""Pinned Hybrid links. Invitations, local admin sessions and report tokens are distinct."""
 import hashlib
 import hmac
 import http.client
@@ -6,6 +6,7 @@ import ipaddress
 import json
 import re
 import secrets
+import socket
 import ssl
 import threading
 import time
@@ -13,6 +14,7 @@ from datetime import datetime, timedelta
 from urllib.parse import urlsplit
 
 import channels
+import dispatch
 import history_backup
 import mailer
 import nodehttp
@@ -37,6 +39,17 @@ def require(result, reason="Check the connection details and try again."):
 
 def digest(s):
     return hashlib.sha256(s.encode()).hexdigest()
+
+
+def download_host(value):
+    """Only a short DNS label belongs in a filename, never a domain or address."""
+    if not isinstance(value, str) or len(value) > 254:
+        return ""
+    labels = value.removesuffix(".").split(".")
+    if labels[0].isdigit() or not all(re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", s)
+                                    for s in labels):
+        return ""
+    return labels[0]
 
 
 def dumps(o):
@@ -76,9 +89,28 @@ def send(peer, body):
                      {"X-PNUT": "1", "Content-Type": "application/json"})
         response = conn.getresponse()
         require(response.status == 200, "Dashboard refused the link. Check the invitation or access.")
-        return json.loads(response.read(65536))
+        return json.loads(response.read(MAX_REPORT if "mail_request" in body else 65536))
     finally:
         conn.close()
+
+
+def admin_link(u, role, now):
+    """Only offer a paired Pi's own web UI to the site's administrators."""
+    if role != "admin" or getattr(u.node, "paired", False) is not True:
+        return {}
+    link = None
+    peer = getattr(u.node, "report_ip", None)
+    pi = (u.status or {}).get("pi")
+    if (u.reachable and u.status_t and 0 <= now - u.status_t < 30
+            and isinstance(peer, str) and isinstance(pi, dict) and pi.get("ip") == peer):
+        try:
+            ip = ipaddress.IPv4Address(peer)
+        except ValueError:
+            pass
+        else:
+            if str(ip) == peer and any(ip in net for net in LAN):
+                link = f"https://{ip}:8443/admin"
+    return {"local_admin": link}
 
 
 def live(u, now):
@@ -88,10 +120,29 @@ def live(u, now):
             "last_charge float outage last_outage thresholds plan safety shutdown links pi node").split()
     st = {k: u.status[k] for k in keys if k in u.status}
     links = dict(st.get("links", {}))
-    links["nut"] = dict(links.get("nut", {}), clients={})
+    nut = links.get("nut") or {}
+    clients = nut.get("clients")
+    # Keep the per-unit connection total without sending addresses or login lists.
+    count = (sum(len(v) for v in clients.values()) if isinstance(clients, dict)
+             and all(isinstance(v, list) for v in clients.values()) else None)
+    links["nut"] = dict(nut, clients={}, client_count=count)
     st["links"] = links
     st["capabilities"] = dict(st.get("capabilities", {}), manual_ac=False, epaper=False)
     return st
+
+
+def central_job(job, uid, central):
+    """Hybrid jobs always target the one reporting unit, even on a multi-unit Pi."""
+    require(isinstance(job, dict) and job.get("units") == [uid])
+    per = job.get("per")
+    require(isinstance(per, dict) and list(per) == [uid] and isinstance(per[uid], dict))
+    require(isinstance(job.get("id"), str) and job.get("action") in ("cycle", "on", "off"))
+    mapped = dict(job, units=[central], per={central: per[uid]})
+    for key in ("went_off", "maybe_off", "held_off", "recovery_wait", "telemetry_timeout"):
+        if key in job:
+            require(job[key] in ([], [uid]))
+            mapped[key] = [central] if job[key] else []
+    return mapped
 
 
 def health(uid, st):
@@ -106,10 +157,13 @@ def health(uid, st):
 
 
 class Fleet:
-    def __init__(self, data, db, pollers, local, version, stop):
+    def __init__(self, data, db, pollers, local, version, stop, https_port=8443):
         self.data, self.db, self.pollers = data, db, pollers
         self.local, self.version, self.stop = local, version, stop
+        self.https_port = https_port
         self.guard = threading.RLock()
+        self.dispatch = dispatch.Dispatch()
+        self.execute_local = None
         self.invitations = {}
         self.handoff = 0
         self.recovery = None
@@ -117,6 +171,7 @@ class Fleet:
             import recovery
             self.recovery = recovery.Recovery(data, db, self.mode)
         db.x("CREATE TABLE IF NOT EXISTS fleet (id TEXT PRIMARY KEY, state TEXT, archive TEXT)")
+        db.local_fleet = local
         if not local:
             # Keep large snapshots out of the row rewritten every five seconds.
             self.uploads = {}
@@ -144,7 +199,7 @@ class Fleet:
         self.db.c.execute("INSERT INTO fleet(id,state) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state",
                           (p["id"], dumps(p)))
 
-    def attach(self, link, readings=None):
+    def attach(self, link, readings=None, report_ip=None):
         site = self.pollers[link["site"]]
         if link["bench"]:
             # Bench telemetry stays in Admin, outside the live site's totals and incident engine.
@@ -152,6 +207,10 @@ class Fleet:
             return
         n = poller.Node("paired:" + link["id"])
         n.paired, n.feed, n.bench = True, link["feed"], link["bench"]
+        # Keep the transport address only in memory. Preference changes can
+        # preserve it for the same link, never for a replacement or new report.
+        n.report_ip = report_ip if readings is not None else next(
+            (getattr(node, "report_ip", None) for node in site.nodes if node.url == n.url), None)
         # Only a report from the same link can inherit the last known readings.
         # A replacement owns the history but must establish its own live status.
         previous = {u.id: u for node in site.nodes if node.url == n.url for u in node.units}
@@ -181,10 +240,32 @@ class Fleet:
         with site.lock:
             site.nodes = [n for n in site.nodes if n.url != "paired:" + p["id"]]
 
-    def view(self):
+    def site_emails(self, site):
+        unique = {}
+        for _, address in self.db.user_recipients(site):
+            if channels.address(address):
+                unique.setdefault(address.casefold(), address)
+        return [unique[k] for k in sorted(unique)]
+
+    def view(self, actor=None):
         links = []
         for p in self.peers():
             link = {k: p.get(k) for k in PUBLIC}
+            link["management"] = bool(p.get("management"))
+            if link["management"] and not p["bench"]:
+                if self.local and p["status"] == "active":
+                    user = self.db.user(uid=actor) if actor is not None else None
+                    link["recipient_sync"] = dict(
+                        addresses=p.get("mail_list", []), last=p.get("mail_at", 0),
+                        problem=bool(p.get("mail_error")),
+                        admin_bell=bool(user and self.db.alerts_on(actor, "local")),
+                        admin_has_email=bool(user and channels.address(user["email"])),
+                        include_admin=bool(self.db.q("SELECT 1 FROM hybrid_copies WHERE link=? AND user_id=?",
+                                                     (p["id"],actor), one=True)))
+                elif not self.local and p["site"] in self.pollers:
+                    link["recipient_count"] = len(self.site_emails(p["site"]))
+            if p["status"] == "pending" and p.get("replace"):
+                link["upgrade" if p.get("upgrade") else "replacement"] = True
             if not self.local:
                 link["alerts"] = p.get("local_alerts",False)
                 link["replaceable"] = bool(p.get("approved") and not p.get("successor"))
@@ -199,10 +280,13 @@ class Fleet:
                     sites=[dict(id=s, name=p.site.get("name",s)) for s,p in self.pollers.items()],
                     schedules=[dict(r) for r in self.db.q("SELECT * FROM schedule WHERE until>?",(time.time(),))],
                     changes=[dict(r) for r in self.db.q("SELECT ts, action FROM audit WHERE action LIKE 'fleet_%' "
-                             "OR action IN ('shutdown_points_saved','setup_complete','unit_configuration_saved','notification_changed') ORDER BY id DESC LIMIT 25")])
+                             "OR action IN ('shutdown_points_saved','setup_complete','unit_configuration_saved',"
+                             "'pack_ratings_saved','calibration_save','calibration_clear','nut_password_reset','notification_changed') ORDER BY id DESC LIMIT 25")])
 
     def mode(self):
-        return next((p["mode"] for p in self.peers() if p["status"] == "active"), "standalone") if self.local else "central"
+        if not self.local:
+            return "central"
+        return "hybrid" if any(p["status"] == "active" for p in self.peers()) else "standalone"
 
     def delegated(self):
         return self.local and 0 < self.handoff and 0 <= time.monotonic() - self.handoff < 60
@@ -214,10 +298,24 @@ class Fleet:
         except Exception:
             return False
 
-    def admin(self, b, session, lookups):
+    def admin(self, b, session, lookups, actor=None):
         action = b["action"]
         if action == "view":
-            return self.view()
+            return self.view(actor)
+        if self.local and action == "include_admin":
+            with self.guard, self.db.lock:
+                p = self.get(b["id"])
+                require(p["status"] == "active" and p.get("management") and not p["bench"]
+                        and type(b.get("enabled")) is bool and actor is not None and self.db.is_global(actor))
+                if b["enabled"]:
+                    user = self.db.user(uid=actor)
+                    require(not user["disabled"] and channels.address(user["email"]),
+                            "Save your local email address in Account first.")
+                    require(self.db.alerts_on(actor, "local"), "Turn on your local email bell under Site Access first.")
+                    self.db.x("INSERT OR IGNORE INTO hybrid_copies VALUES(?,?)", (p["id"], actor))
+                else:
+                    self.db.x("DELETE FROM hybrid_copies WHERE link=? AND user_id=?", (p["id"], actor))
+            return dict(ok=True)
         if action in ("schedule", "unschedule"):
             site = b["site"]
             require(site in self.pollers)
@@ -231,7 +329,13 @@ class Fleet:
             return dict(ok=True)
         if self.local and action in ("key","enable","backup","review","restore"):
             try:
-                return self.recovery.request(session,b,lookups)
+                result = self.recovery.request(session,b,lookups)
+                if action in ("key", "backup"):
+                    try:
+                        result["download_host"] = download_host(socket.gethostname())
+                    except OSError:
+                        result["download_host"] = ""
+                return result
             except history_backup.TooLarge:
                 raise Invalid("Backup too large. The encrypted file limit is 32 MiB. No history was dropped.")
             except history_backup.LowSpace:
@@ -247,32 +351,52 @@ class Fleet:
                     return self.central_admin(b)
             return self.central_admin(b)
 
+    @staticmethod
+    def check_upgrade(prior):
+        require(prior["status"] == "active" and not prior.get("management") and not prior.get("successor"),
+                "Select an active read-only link.")
+
+    def cancel_upgrades(self, old_id):
+        # Only a same-Pi upgrade relies on the prior link staying active.
+        for request in self.peers():
+            if request["status"] == "pending" and request.get("upgrade") and request.get("replace") == old_id:
+                request["status"] = "revoked"
+                self.save(request)
+
     def central_admin(self, b):
         action = b["action"]
         now = time.time()
         if action == "invite":
-            site, old = b["site"], b.get("replace")
+            site, upgrade = b["site"], "upgrade" in b
+            if upgrade:
+                require(b["upgrade"] and "replace" not in b and "offline" not in b)
+            old = b["upgrade"] if upgrade else b.get("replace")
             require(site in self.pollers)
             if old:
                 prior = self.get(old)
-                require(prior["site"] == site and prior.get("approved") and not prior.get("successor") and b.get("offline") is True)
+                require(prior["site"] == site and prior.get("approved") and not prior.get("successor"))
+                if upgrade:
+                    self.check_upgrade(prior)
+                else:
+                    require(b.get("offline") is True)
             cert = ssl.PEM_cert_to_DER_cert((self.data/"certs"/"cert.pem").read_text(encoding="ascii"))
             token = secrets.token_urlsafe(32)
             self.invitations = {k:v for k,v in self.invitations.items() if v[0] > now}
-            self.invitations[digest(token)] = (now+TTL,site,old)
+            self.invitations[digest(token)] = (now+TTL,site,old,upgrade)
             return dict(invitation=hashlib.sha256(cert).hexdigest()+"."+token)
         p = self.get(b["id"])
         if action == "backup":
             with history_backup.snapshot_reader(self.db) as reader:
                 state, archive = reader.execute("SELECT state,archive FROM fleet WHERE id=?", (p["id"],)).fetchone()
-                revision = json.loads(state).get("archive_revision")
+                snapshot = json.loads(state)
+                revision = snapshot.get("archive_revision")
                 if revision:
                     archive = "".join(r[0] for r in reader.execute(
                         "SELECT part FROM archive_parts WHERE link=? AND revision=? ORDER BY start",
                         (p["id"], revision)))
                     require(digest(archive) == revision, "The saved backup is incomplete.")
             require(archive, "There is no saved copy for this Pi.")
-            return dict(backup=archive)
+            return dict(backup=archive, download_host=download_host(snapshot.get("backup_host")))
         require(p["site"] in self.pollers)
         old = None
         if action == "approve":
@@ -289,6 +413,9 @@ class Fleet:
                                 "A device is already registered. Use Replace Pi.")
                         used.update(u["central"].upper() for u in other["units"])
             require(not p["replace"] or old, "That Pi was already replaced.")
+            if p.get("upgrade"):
+                self.check_upgrade(old)
+                require(p.get("management"), "Update the Pi before upgrading the link.")
             prior = {u["id"]:u for u in old["units"]} if old else {}
             require(not old or set(prior) == {u["id"] for u in p["units"]}, "Restore the same units before replacing this Pi.")
             if old:
@@ -305,8 +432,13 @@ class Fleet:
                             "Replacement must keep the same devices and central IDs.")
                     for k in ("minutes","events","minute_seq","event_seq"):
                         u[k] = previous.get(k)
-                    for k in ("minutes","events"):
-                        u["floor_"+k] = previous[k] or ""
+                    if p.get("upgrade"):
+                        # Same local database. Keep source IDs, including events
+                        # that share a timestamp or arrive after a clock correction.
+                        u.update(self.cursors(old)[u["id"]])
+                    else:
+                        for k in ("minutes","events"):
+                            u["floor_"+k] = previous[k] or ""
                 else:
                     for table in ("sync","minutes","events","daily"):
                         require(not self.db.q(f"SELECT 1 FROM {table} WHERE site=? COLLATE NOCASE LIMIT 1",(key,)),
@@ -319,6 +451,8 @@ class Fleet:
             p.update(status="revoked")
         elif action == "preferences":
             require(p["status"] == "active")
+            require(not any(x["status"] == "pending" and x.get("replace") == p["id"] and x["expires"] > now
+                            for x in self.peers()), "Accept or reject the pending request before changing feed or bench settings.")
             require(not self.db.q("SELECT 1 FROM incidents WHERE site=? AND ended_t IS NULL",(p["site"],)),
                     "Resolve the active incident before changing feeds.")
             p.update(settings(b))
@@ -328,6 +462,8 @@ class Fleet:
             if old:
                 self.save(old)
             self.save(p)
+            if old or action == "revoke":
+                self.cancel_upgrades(old["id"] if old else p["id"])
         if action == "approve":
             site.reserved.update(u["central"].upper() for u in p["units"])
         if old and p["bench"]:
@@ -338,14 +474,15 @@ class Fleet:
             self.detach(p)
         return dict(ok=True)
 
-    def receive(self, body):
+    def receive(self, body, *, report_ip=None):
         require(not self.local)
         now = time.time()
         with self.guard:
             if "invite" in body:
                 invite = self.invitations.pop(digest(body["invite"]), None)
                 require(invite and invite[0] > now)
-                _, site, replace = invite
+                _, site, replace, upgrade = invite
+                require(upgrade == ("upgrade" in body))
                 units = []
                 for item in nodehttp.clean(body["units"]):
                     uid = identifier(item["id"])
@@ -358,6 +495,12 @@ class Fleet:
                 require(len({u["identity"] for u in units}) == len(units))
                 if replace:
                     previous = self.get(replace)
+                    if upgrade:
+                        self.check_upgrade(previous)
+                        require(body["upgrade"] == replace and previous["site"] == site and
+                                body.get("management_v") == 1 and
+                                hmac.compare_digest(digest(body.get("previous_token", "")), previous["auth"]),
+                                "Use this invitation on the already linked Pi.")
                     for u in units:
                         found = next((v for v in previous["units"] if v["identity"] == u["identity"]),None)
                         require(found and found["id"] == u["id"])
@@ -365,11 +508,13 @@ class Fleet:
                 require(re.fullmatch(r"[a-zA-Z0-9_-]{43}",body["token"]))
                 p = dict(id=secrets.token_hex(12), auth=digest(body["token"]), site=site, units=units,
                          status="pending", expires=now+TTL, code=f"{secrets.randbelow(1000000):06d}",
-                         replace=replace, last=0, backup=0, health=[], alerts=False, problem="",
+                         replace=replace, upgrade=upgrade, last=0, backup=0, health=[], alerts=False, problem="",
                          bench=previous["bench"] if replace else False,feed=previous["feed"] if replace else "")
+                if body.get("management_v") == 1:
+                    p["management"] = secrets.token_hex(32)
                 with self.db.lock,self.db.c:
                     self.save(p)
-                return dict(id=p["id"],site=site,code=p["code"])
+                return dict(id=p["id"],site=site,code=p["code"],management=p.get("management"))
             p = self.get(body["id"])
             require(hmac.compare_digest(digest(body["token"]),p["auth"]))
             if p["status"] == "pending" and (p["expires"] < now or body.get("disconnect") is True):
@@ -381,11 +526,18 @@ class Fleet:
                 p["status"] = "revoked"
                 with self.db.lock,self.db.c:
                     self.save(p)
+                    self.cancel_upgrades(p["id"])
                 self.detach(p)
                 return dict(status="revoked")
+            if "result" in body:
+                require(self.dispatch.acknowledge(p, body["result"], body.get("signature")))
+                return dict(status="active")
             if "samples" not in body:
                 return dict(status="active", cursors=self.cursors(p), chunks=True)
             require(abs(now-body["sent"]) < 45 and body["sent"] > p.get("sent",0))
+            managed = bool(p.get("management"))
+            if managed:
+                require(dispatch.check(p, "report", [body["nonce"], body["sent"], body["samples"]], body.get("signature")))
             samples = nodehttp.clean(body["samples"])
             readings, checks = {}, []
             for u in p["units"]:
@@ -395,8 +547,26 @@ class Fleet:
                     require(st["unit"]["id"] == uid and st["capabilities"]["manual_ac"] is False)
                     require(isinstance(st["grid"],dict) and all(st.get(k) is None or isinstance(st[k],dict)
                             for k in ("power","shutdown","float","battery","outage","safety","plan","links")))
-                    st.pop("ac_job",None)
+                    if managed:
+                        protection = st.get("protection")
+                        if protection is not None:
+                            require(isinstance(protection, dict) and type(protection.get("manual")) is bool
+                                    and type(protection.get("armed")) is bool
+                                    and isinstance(protection.get("checks"), list))
+                            st["capabilities"]["manual_ac"] = protection["manual"]
+                        if st.get("ac_job") is not None:
+                            st["ac_job"] = central_job(st["ac_job"], uid, u["central"])
+                    else:
+                        st.pop("ac_job",None)
+                        st.pop("protection",None)
                     st.pop("ble_fields",None)
+                    # An older paired node strips the list but supplies no total.
+                    # Explicit null distinguishes this from a local empty list.
+                    nut = (st.get("links") or {}).get("nut")
+                    if isinstance(nut, dict):
+                        nut["clients"] = {}
+                        if type(nut.get("client_count")) is not int or nut["client_count"] < 0:
+                            nut["client_count"] = None
                     checks.append(health(uid,st))
                     readings[uid] = st
             p.update(last=now, sent=body["sent"], health=checks, local_alerts=body.get("local_alerts") is True, version=nodehttp.clean(str(body["version"])[:64]),
@@ -423,7 +593,14 @@ class Fleet:
                         progress = "failed"
                     self.db.c.execute("RELEASE upload")
                     if progress == "complete" and update:
-                        p.update(backup=now, archive_revision=update[0])
+                        p.update(backup=now, archive_revision=update[0], backup_host="")
+                # Label the published copy, including older copies on the next
+                # report from the same link. Never use the central server's name.
+                if p.get("backup") and not p.get("backup_host"):
+                    names = {download_host(st["pi"].get("host")) for st in readings.values()
+                             if isinstance(st.get("pi"), dict)}
+                    if len(names) == 1:
+                        p["backup_host"] = names.pop()
                 self.save(p)
             # Advance the incremental hash only after a successful SQLite commit.
             if update:
@@ -431,10 +608,24 @@ class Fleet:
                     self.uploads.pop(link, None)
                 else:
                     self.uploads[link] = update
-            self.attach(p,readings)
-            return dict(status="active",cursors=self.cursors(p),alerts=p["alerts"] and bool(readings)
+            # Earlier one-shot installations also use the standard HTTPS port.
+            self.attach(p, readings, report_ip if body.get("admin_port", 8443) == 8443 else None)
+            reply = dict(status="active",cursors=self.cursors(p),alerts=p["alerts"] and bool(readings)
                         and len(checks)==len(p["units"]),backup=p["backup"],bench=p["bench"],feed=p["feed"],
-                        chunks=True, progress=progress)
+                        chunks=True, progress=progress, **(self.dispatch.offer(p, body["nonce"]) if managed else {}))
+            if managed and not p["bench"] and "mail_request" in body:
+                nonce = body["nonce"]
+                seen, request = body.get("mail_seen"), body["mail_request"]
+                if (isinstance(seen, str) and isinstance(request, str) and request.isascii()
+                        and dispatch.check(p, "mail_request", [nonce, seen], request)):
+                    addresses = self.site_emails(p["site"])
+                    extra = dict(mail_signature=dispatch.mac(p, "mail_list", [nonce, addresses]))
+                    if seen != digest(dumps(addresses)):
+                        extra["mail_list"] = addresses
+                    # Never truncate a list or crowd out a pending control response.
+                    if len(json.dumps(dict(reply, **extra)).encode()) <= MAX_REPORT:
+                        reply.update(extra)
+            return reply
 
     def receive_archive(self, link, current, body):
         """Validate each piece once. Publication switches a pointer, never copies the archive."""
@@ -543,22 +734,47 @@ class Fleet:
             inventory = [dict(id=u["id"],name=a["name"],model=u["model"],
                               identity=digest("pnut-id:"+u["device_key"]))
                          for u,a in zip(snap["units"],snap["identity"]["units"])]
-            p = dict(address=b["address"],pin=pin,token=secrets.token_urlsafe(32),mode=b["mode"],
+            proof = {}
+            if "upgrade" in b:
+                # Never send the old reporting token to an address or certificate
+                # supplied by the new invitation or the browser.
+                require("address" not in b)
+                current = self.get(b["upgrade"])
+                self.check_upgrade(current)
+                require(hmac.compare_digest(pin, current["pin"]), "Use the current dashboard's invitation.")
+                address = current["address"]
+                proof = dict(upgrade=current["id"], previous_token=current["token"])
+            else:
+                address = b["address"]
+            p = dict(address=address,pin=pin,token=secrets.token_urlsafe(32),mode="hybrid",
                      units=inventory,status="pending",last=0,backup=0,expires=time.time()+TTL,health=[],
                      problem="",version="",alerts=False,feed="",bench=False)
-            result = send(p,dict(invite=secret,token=p["token"],units=inventory))
-            require(re.fullmatch("[0-9a-f]{24}",result["id"]) and re.fullmatch("[0-9]{6}",result["code"]))
-            p.update(id=result["id"],site=nodehttp.clean(result["site"]),code=result["code"])
-            with self.guard,self.db.lock,self.db.c:
-                require(not any(x["status"]=="pending" and x["expires"]>time.time() for x in self.peers()),
-                        "A connection is awaiting approval.")
-                self.db.c.execute("DELETE FROM fleet WHERE json_extract(state,'$.status')!='active'")
-                self.save(p)
+            result = send(p,dict(invite=secret,token=p["token"],units=inventory,management_v=1,**proof))
+            require(re.fullmatch("[0-9a-f]{24}",result["id"]))
+            p["id"] = result["id"]
+            try:
+                require(re.fullmatch("[0-9a-f]{64}",result.get("management") or ""),
+                        "Update the central dashboard before pairing. Management support is required.")
+                require(re.fullmatch("[0-9]{6}",result["code"]))
+                p.update(management=result["management"],site=nodehttp.clean(result["site"]),code=result["code"])
+                with self.guard,self.db.lock,self.db.c:
+                    if proof:
+                        self.check_upgrade(self.get(current["id"]))
+                        require(p["site"] == current["site"])
+                        p.update(upgrade=True, replace=current["id"])
+                    require(not any(x["status"]=="pending" and x["expires"]>time.time() for x in self.peers()),
+                            "A connection is awaiting approval.")
+                    self.db.c.execute("DELETE FROM fleet WHERE json_extract(state,'$.status')!='active'")
+                    self.save(p)
+            except Exception:
+                self.disconnect(p)
+                raise
             return dict(code=p["code"],site=p["site"])
         if action == "unlink":
             with self.guard,self.db.lock,self.db.c:
                 previous = self.peers()
                 self.db.c.execute("DELETE FROM fleet")
+                self.db.c.execute("DELETE FROM hybrid_copies")
                 self.handoff = 0
             for peer in previous:
                 self.disconnect(peer)
@@ -566,7 +782,7 @@ class Fleet:
         with self.guard,self.db.lock,self.db.c:
             if action == "mode":
                 for p in self.peers():
-                    p["mode"] = b["mode"]
+                    p["mode"] = "hybrid"
                     self.save(p)
             else:
                 raise Invalid("Unknown action.")
@@ -622,6 +838,9 @@ class Fleet:
             uid = u["id"]
             unit = self.pollers["local"].unit(uid)
             samples[uid] = dict(status=live(unit,now) if unit else None)
+            if p.get("management") and samples[uid]["status"]:
+                for key in ("protection", "ac_job"):
+                    samples[uid]["status"][key] = unit.status.get(key)
             for table in remaining:
                 samples[uid][table], remaining[table] = self.rows(
                     uid, table, u[table+"_id"], u.get("floor_"+table,""), budget, remaining[table])
@@ -648,16 +867,41 @@ class Fleet:
         except Exception:
             archive = None
             problem = "Backup unavailable"
+        nonce = secrets.token_hex(16)
+        if p.get("management"):
+            header.update(nonce=nonce, signature=dispatch.mac(p, "report", [nonce, now, samples]))
+            header["mail_seen"] = digest(dumps(p["mail_list"])) if "mail_list" in p else ""
+            header["mail_request"] = dispatch.mac(p, "mail_request", [nonce, header["mail_seen"]])
+        started = time.monotonic()
         reply = send(p,dict(header,samples=samples,sent=now,version=self.version,archive=archive,part=part,
-                            local_alerts=self.can_alert("local")))
+                            admin_port=self.https_port, local_alerts=self.can_alert("local")))
         if reply["status"] == "revoked":
             p.update(status="revoked",problem="Link revoked")
             return
         require(reply["status"] == "active")
+        if "command" in reply:
+            with self.guard:
+                current = self.get(p["id"])
+                require(current["status"] == "active" and not reply["bench"] and self.execute_local)
+                try:
+                    result = dispatch.execute(current, reply, nonce, self.execute_local, started)
+                except dispatch.Unavailable:
+                    result = None
+            if result:
+                send(p,dict(id=p["id"],token=p["token"],result=result,signature=dispatch.mac(p,"result",result)))
         for u in p["units"]:
             u.update(reply["cursors"][u["id"]])
         p.update(last=now,status="active",alerts=reply["alerts"] is True,backup=reply["backup"],
                  feed=reply["feed"],bench=reply["bench"],problem=problem)
+        if p.get("management") and not p["bench"]:
+            addresses = reply.get("mail_list", p.get("mail_list"))
+            tag = reply.get("mail_signature")
+            if (isinstance(addresses, list) and all(map(channels.address, addresses))
+                    and isinstance(tag, str) and tag.isascii()
+                    and dispatch.check(p, "mail_list", [nonce, addresses], tag)):
+                p.update(mail_list=addresses, mail_at=now, mail_error=False)
+            else:
+                p["mail_error"] = True
         p["chunks"] = reply.get("chunks") is True
         progress = reply.get("progress")
         if part and type(progress) is int and 0 <= progress < part["size"] and progress % CHUNK == 0:
@@ -699,13 +943,18 @@ class Fleet:
                 p["mode"] = current["mode"]
                 if p["status"] == "active":
                     retired = [x for x in self.peers() if x["id"] != p["id"] and x["status"] == "active"]
-                    self.db.c.execute("DELETE FROM fleet WHERE id<>? AND json_extract(state,'$.status')='active'",(p["id"],))
+                    self.db.c.execute("DELETE FROM fleet WHERE id<>? AND json_extract(state,'$.status') IN ('active','revoked')",(p["id"],))
+                    self.db.c.execute("DELETE FROM hybrid_copies WHERE link<>?", (p["id"],))
                     if p["alerts"]:
                         self.handoff = time.monotonic()
                     elif answered:  # An explicit decline overrides the lease even if the backup failed.
                         self.handoff = 0
-                elif p["status"] == "revoked":
+                elif p["status"] == "revoked" and current["status"] == "active":
                     self.handoff = 0
+                if p["status"] != "active" or p["bench"] or not p.get("management"):
+                    for field in ("mail_list", "mail_at", "mail_error"):
+                        p.pop(field, None)
+                    self.db.c.execute("DELETE FROM hybrid_copies WHERE link=?", (p["id"],))
                 self.save(p)
             for peer in retired:
                 self.disconnect(peer)

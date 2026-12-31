@@ -61,7 +61,7 @@
   .choice { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }
   .choice label { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; cursor: pointer; }
   .choice label:has(:checked) { border-color: var(--accent); background: var(--surface-2); }
-  .choice span span { display: block; color: var(--ink-2); font-size: 12px; }
+  .choice span span { display: block; color: var(--ink-2); font-size: 12px; } .choice span span b { display: block; margin-top: 4px; }
   .find { align-self: end; }   /* in line with the region box; directly below it on a phone */
   .find button { width: 100%; padding: 8px 16px; font-weight: 600; }
   #findState { min-width: 0; overflow-wrap: anywhere; }
@@ -130,7 +130,6 @@
   button:disabled { opacity: .6; cursor: default; }
   header button { background: none; border: 0; color: var(--accent); }
   /* Mode choice and restoring a replacement Pi */
-  .choice.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .choice.last { margin-bottom: 0; }
   .choice em { font-style: normal; color: var(--ink-2); white-space: nowrap; }
   #restoreForm input[type=file] { color: var(--ink); }   /* these names stay useful: the files are sent as chosen */
@@ -141,9 +140,9 @@
   .facts dd small { display: block; font-size: 12px; color: var(--ink-2); }
   .rUnit { border-top: 1px solid var(--grid); padding: 12px 0; } .rUnit:last-child { padding-bottom: 0; }
   .rUnit > b { display: block; font-size: 15px; } .rUnit > span { color: var(--ink-2); font-size: 13px; }
+  .rCal { font-size: 13px; margin-top: 10px; }
   .note { border-left: 4px solid var(--warning); background: var(--surface-2); border-radius: 4px; padding: 10px 12px; font-size: 13px; }
   .note b { display: block; font-size: 14px; }
-  @media (max-width: 760px) { .choice.three { grid-template-columns: minmax(0, 1fr); } }
   @media (max-width: 620px) {
     #restoreForm .btns button { width: 100%; min-height: 40px; }
     .grid, .choice, .facts { grid-template-columns: minmax(0, 1fr); }
@@ -188,7 +187,7 @@
   <div id="setupView" hidden>
     <div>
       <h1>Set up this Pi</h1>
-      <p class="lead">Tell the Pi which Pecron units to read. It will monitor them and report their status. Automatic shutdown and AC control stay off.</p>
+      <p class="lead">Tell the Pi which Pecron units to read. It will monitor them and report their status. Shutdown protection stays off until an admin arms it later.</p>
       <ol class="order" style="margin-bottom:2px"><li>1. Password</li><li>2. Two-factor sign-in</li><li aria-current="step" id="stepUnits">3. Units</li><li id="stepConnect" hidden>4. Connect</li></ol>
     </div>
 
@@ -216,14 +215,14 @@
         <dl class="facts" id="rNut" style="border-top:1px solid var(--grid);padding-top:14px"></dl></section>
       <section class="card" aria-labelledby="rNotTitle"><h2 id="rNotTitle" style="margin-bottom:10px">What isn't restored</h2>
         <dl class="facts">
-          <dt>Power control</dt><dd>Automatic shutdown and AC control start disarmed. No earlier AC state, countdown or command comes back.</dd>
+          <dt>Power control</dt><dd>Automatic shutdown and AC control start disarmed. No earlier AC state, countdown or command comes back. An admin has to go through the checks in Admin and arm protection again.</dd>
           <dt>Passwords and sign-in</dt><dd>User passwords, two-factor sign-in, recovery codes and open sessions aren't in the backup.</dd>
           <dt>Central dashboard</dt><dd id="rLink"></dd>
           <dt>History</dt><dd id="rLost"></dd>
         </dl></section>
       <fieldset class="card" id="rAdapters" aria-labelledby="rAdaptersTitle" hidden>
         <h2 id="rAdaptersTitle">RS485 adapters</h2>
-        <p class="muted">These units used an adapter on the old Pi. Plug the adapters into this Pi and choose each one again, or choose Bluetooth only.</p>
+        <p class="muted">These units used an adapter on the old Pi. Plug the adapters into this Pi and choose each one again<span id="rBleOk">, or choose Bluetooth only</span>.</p>
         <div id="rPorts" class="grid"></div>
         <div class="btns"><button type="button" id="rFind">Autofind</button><span id="rFindState" role="status"></span></div>
       </fieldset>
@@ -253,10 +252,9 @@
     <fieldset class="card" id="modeCard" aria-labelledby="modeTitle">
       <h2 id="modeTitle">Dashboard mode</h2>
       <p class="muted">Where you want to see this Pi's units. Monitoring, history and NUT always run on this Pi. You can change this later in Admin.</p>
-      <div class="choice three" role="radiogroup" aria-labelledby="modeTitle">
+      <div class="choice" role="radiogroup" aria-labelledby="modeTitle">
         <label><input type="radio" name="dashMode" value="standalone" autocomplete="off" checked><span>Standalone <em>· Default</em><span>Use this Pi's own dashboard. You can connect it later.</span></span></label>
-        <label><input type="radio" name="dashMode" value="managed" autocomplete="off"><span>Managed<span>Use a central dashboard. Local sign-in stays available for setup and recovery.</span></span></label>
-        <label><input type="radio" name="dashMode" value="hybrid" autocomplete="off"><span>Hybrid<span>Use both dashboards. Recommended for existing sites.</span></span></label>
+        <label><input type="radio" name="dashMode" value="hybrid" autocomplete="off"><span>Hybrid<span>Use this Pi's dashboard and a central one. The Pi keeps working if the link drops.</span></span></label>
       </div>
       <div class="hint" id="modeHint" role="status"></div>
     </fieldset>
@@ -317,7 +315,7 @@
 
     <fieldset class="card" aria-labelledby="nutTitle">
       <h2 id="nutTitle">NUT status</h2>
-      <p class="muted">Lets NUT clients read each unit's status. One NUT server runs on this Pi. All units share the same list of shutdown groups. The server reports status only and won't tell a client to shut down.</p>
+      <p class="muted">Lets NUT clients read each unit's status. One NUT server runs on this Pi. All units share the same list of shutdown groups. The server reports status only. It tells clients to shut down once an admin arms protection.</p>
       <label class="check"><input type="checkbox" id="nutOn" checked> Turn on the NUT server</label>
       <div class="grid" id="nutBox">
         <div class="field"><label for="allow">Allowed network <small>optional</small></label><input id="allow" placeholder="192.168.1.0/24" autocapitalize="off" spellcheck="false"><div class="hint">One private IPv4 network in CIDR form. Every device on it can see the status of each unit. Leave blank to allow only this Pi.</div></div>
@@ -339,7 +337,15 @@
       <p class="muted">Shows the status of this Pi's units on a small screen fitted to the Pi. Each Pi can have one display, shared by all its units. Monitoring works without it, and you can change this later in Admin.</p>
       <label class="check" style="margin-bottom:0"><input type="checkbox" id="epaperOn" autocomplete="off" aria-describedby="epaperModel"> <span>Turn on the display<span class="hint" id="epaperModel" style="display:block;font-weight:400">Only for the Waveshare 3.97&nbsp;inch e-Paper HAT+, black and white, 800&nbsp;×&nbsp;480. Leave this off for any other display.</span></span></label>
       <div id="epaperBox" style="margin-top:14px" hidden>
-        <div class="choice" role="radiogroup" aria-label="Display rotation">
+        <p style="margin:0 0 8px"><b id="epaperLayoutName">Layout</b><span class="hint" id="epaperLayoutHint" style="display:block">For a Pi with one unit that uses RS485. With Bluetooth only, or with several units, the display uses a different layout. It never switches between these four by itself.</span></p>
+        <div class="choice" role="radiogroup" aria-labelledby="epaperLayoutName" aria-describedby="epaperLayoutHint">
+          <label><input type="radio" name="epaperLayout" value="current" autocomplete="off" checked><span>Current trends<span>Each pack's charging and discharging over the last hour, with its lowest cell and spread<b>Up to four packs. With more, only four show: the lowest cell first, then missing packs, then the widest spreads.</b></span></span></label>
+          <label><input type="radio" name="epaperLayout" value="cells" autocomplete="off"><span>Cell bars<span>Every cell's voltage as a bar, side by side for each pack<b>Up to four packs. With more, only four show: the lowest cell first, then missing packs, then the widest spreads.</b></span></span></label>
+          <label><input type="radio" name="epaperLayout" value="strips" autocomplete="off"><span>All-pack currents<span>A compact row for each pack: the last hour of charging and discharging, its lowest cell and spread<b>Up to seven packs</b></span></span></label>
+          <label><input type="radio" name="epaperLayout" value="voltages" autocomplete="off"><span>All-pack voltages<span>A compact row for each pack: every cell's voltage as a bar, its lowest cell and spread<b>Up to seven packs</b></span></span></label>
+        </div>
+        <p style="margin:0 0 8px"><b id="epaperTurnName">Rotation</b></p>
+        <div class="choice" role="radiogroup" aria-labelledby="epaperTurnName">
           <label><input type="radio" name="epaperRotate" value="0" autocomplete="off" checked><span>Standard<span>The usual way up</span></span></label>
           <label><input type="radio" name="epaperRotate" value="180" autocomplete="off"><span>Rotated 180°<span>If the picture would be upside down</span></span></label>
         </div>
@@ -348,10 +354,10 @@
     </fieldset>
 
     <section class="card" aria-labelledby="offTitle">
-      <h2 id="offTitle" style="margin-bottom:10px">What stays off</h2>
+      <h2 id="offTitle" style="margin-bottom:10px">Shutdown protection stays off for now</h2>
       <dl class="facts">
-        <dt>Automatic shutdown</dt><dd>Disarmed. This page can't arm it. Set the shutdown points in Admin after setup.</dd>
-        <dt>Automatic AC control</dt><dd>Disarmed. This page can't arm it.</dd>
+        <dt>Automatic shutdown</dt><dd>Disarmed. After setup, set the shutdown points in Admin, practice, then arm it under Shutdown Protection.</dd>
+        <dt>Automatic AC control</dt><dd>Disarmed. It's armed together with shutdown, one unit at a time.</dd>
       </dl>
     </section>
 
@@ -1327,7 +1333,7 @@ function collect() {
   const enrollment = list ? { method: 'cloud', lookup: list.id } : cloud ? { method: 'cloud', email: $('email').value.trim(), password: $('cloudPw').value, region: $('region').value }
     : { method: 'import', devices: units.map(u => ({ device_key: u.device_key, auth_key: imported.find(d => d.device_key === u.device_key).auth_key, ble_address: u.ble_address })) };
   const epaper = $('epaperOn').checked;
-  return { location, units, enrollment, nut, epaper, ...(epaper && { epaper_rotate: Number(document.querySelector('[name=epaperRotate]:checked').value) }) };
+  return { location, units, enrollment, nut, epaper, ...(epaper && { epaper_rotate: Number(document.querySelector('[name=epaperRotate]:checked').value), epaper_layout: document.querySelector('[name=epaperLayout]:checked').value }) };
 }
 $('setupForm').onsubmit = async e => {
   e.preventDefault(); if (busy || finding || scanning || verifying || adapting) return;
@@ -1368,10 +1374,11 @@ let restoring = false, bringNo = 0, bringTimer = 0;
 const tag = (name, ...kids) => { const x = document.createElement(name); x.append(...kids); return x; };   // file contents are shown as text only
 const rPanels = () => [...document.querySelectorAll('[name=rEpaper]')];
 rPanels().forEach(r => { r.onchange = () => { unmark($('rEpaperOn')); $('rPanelNote').hidden = !$('rEpaperOn').checked; }; });
+const LOOKS = { current: 'Current trends', cells: 'Cell bars', strips: 'All-pack currents', voltages: 'All-pack voltages' };   // e-paper layouts
 // What the backup says about the display, accounts and alerts. Older backups have none of it.
 function readExtras(d) {
   const panel = d.display ?? { enabled: false, rotate: 0 }, p = d.preferences ?? null, flag = v => typeof v === 'boolean';
-  if (!flag(panel.enabled) || ![0, 180].includes(panel.rotate)) throw Error();
+  if (!flag(panel.enabled) || ![0, 180].includes(panel.rotate) || !Object.hasOwn(LOOKS, panel.layout ?? 'current')) throw Error();
   if (p && (!Number.isInteger(p.users) || p.users < 0 || !['off', 'smtp', 'graph'].includes(p.email) || ![p.pushover, p.webhook, p.paired].every(flag))) throw Error();
   return { panel, prefs: p, channels: p ? [p.email === 'smtp' ? 'Email (SMTP)' : p.email === 'graph' ? 'Email (Microsoft Graph)' : '', p.pushover && 'Pushover', p.webhook && 'Webhook'].filter(Boolean) : [] };
 }
@@ -1443,7 +1450,7 @@ function showReview(d, text, clockNow) {
   if (typeof d.review !== 'string' || !d.review || !Array.isArray(d.units) || !d.units.length) throw Error();
   const units = d.units.map(u => {
     if (!CODE_ID.test(u?.id) || !CODE_ID.test(u.short_code)) throw Error();
-    return { id: u.id, code: u.short_code, aliases: (u.aliases || []).filter(a => CODE_ID.test(a)), name: plain(u.name, 64) || u.short_code, model: plain(u.model, 64), wh: Number(u.capacity_wh), rs485: u.rs485 === true };
+    return { id: u.id, code: u.short_code, aliases: (u.aliases || []).filter(a => CODE_ID.test(a)), name: plain(u.name, 64) || u.short_code, model: plain(u.model, 64), wh: Number(u.capacity_wh), rs485: u.rs485 === true || u.requires_rs485 === true || !!u.calibration || !!u.measured, wired: u.requires_rs485 === true || !!(u.calibration || u.measured), sized: !!(u.calibration || u.measured), cal: calRead(u.calibration, !!u.measured), info: [measuredRead(u.measured), ratedRead(u.pack_ah, !!u.measured)].filter(Boolean) };
   });
   const groups = (d.groups || []).map(g => ({ name: plain(g.name, 16), label: plain(g.label, 64) || plain(g.name, 16), enabled: g.enabled !== false })), nutOn = groups.length > 0;
   const { panel, prefs, channels } = readExtras(d), history = readHistory(d.history);
@@ -1451,18 +1458,30 @@ function showReview(d, text, clockNow) {
   const made = new Date(d.created * 1000);
   $('rMade').textContent = `${plain(d.location?.name, 64)} (${plain(d.location?.code, 16)}). Backup made ${made.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}. Changes after that aren't in it.`;
   $('rUnits').replaceChildren(...units.map(u => {
-    const row = tag('div', tag('b', u.name), tag('span', `${u.code} · ${u.model} · ${u.wh.toLocaleString()}\u00a0Wh usable · ${u.rs485 ? 'RS485 and Bluetooth' : 'Bluetooth only'}`)); row.className = 'rUnit'; return row;
+    const row = tag('div', tag('b', u.name), tag('span', `${u.code} · ${u.model} · ${u.wh.toLocaleString()}\u00a0Wh usable · ${u.rs485 ? 'RS485 and Bluetooth' : 'Bluetooth only'}`)); row.className = 'rUnit';
+    const info = [...u.info, ...(u.cal || [])];
+    if (info.length) { const dl = tag('dl', ...info.flatMap(([k, v, small]) => [tag('dt', k), tag('dd', v, ...(small ? [tag('small', small)] : []))])); dl.className = 'facts rCal'; row.append(dl); }
+    return row;
   }));
+  const moved = units.filter(u => u.cal), some = moved.length < units.length;
+  if (moved.length) {
+    const note = tag('div', tag('b', 'Migrated setup: monitoring and practice only'), `The measured capacities and load-based shutdown points${some ? ` of ${moved.map(u => u.name).join(', ')}` : ''} come back as shown. You can adjust the shutdown settings under Shutdown Points in Admin after the restore. Restoring doesn't arm shutdown or AC control. Charge counts start fresh. ${some ? 'These units need' : moved.length > 1 ? 'Each unit needs' : 'The unit needs'} the same physical battery packs and an RS485 adapter.`);
+    note.className = 'note'; note.style.marginBottom = '14px'; $('rUnits').append(note);
+  }
   const facts = [], fact = (name, value, small) => facts.push(tag('dt', name), tag('dd', value, ...(small ? [tag('small', small)] : [])));
   if (nutOn) {
-    const points = d.practice?.groups || [];
+    const points = d.practice?.groups || [], dynamic = d.practice?.mode === 'dynamic';
     fact('NUT server', 'On, with the same password');
     fact('Allowed network', plain(d.network, 32) || 'Only this Pi');
     for (const g of groups) {
       const p = points.find(x => x.name === g.name);
-      fact(g.label, g.enabled ? units.map(u => `${u.code}-${g.name}`).join(', ') : 'Off', g.enabled ? p ? `Practice shutdown point ${Number(p.wh).toLocaleString()}\u00a0Wh, ${Number(p.shutdown_min)}\u00a0min to shut down` : 'No shutdown point set' : '');
+      fact(g.label, g.enabled ? units.map(u => `${u.code}-${g.name}`).join(', ') : 'Off', g.enabled ? p ? `${dynamic ? 'Dynamic shutdown point, estimated at' : 'Practice shutdown point'} ${Number(p.wh).toLocaleString()}\u00a0Wh, ${Number(p.shutdown_min)}\u00a0min to shut down` : moved.length ? `Load-based shutdown point, listed ${some ? `for ${moved.map(u => u.name).join(', ')}` : 'with each unit'} above` : 'No shutdown point set' : '');
     }
     if (d.practice) fact('Reserve', `${Number(d.practice.reserve_wh).toLocaleString()}\u00a0Wh`);
+    if (dynamic) {
+      const full = Number(d.practice.values?.full_load_w);
+      fact('Dynamic settings', full > 0 ? `Estimated at the full load of ${full.toLocaleString()}\u00a0W` : 'Estimated at the saved full load', `On battery, the ${plain(points[0]?.label, 64) || 'first'} point moves with the load. Check these settings under Shutdown Points in Admin after the restore. Restoring doesn't arm shutdown or AC control.`);
+    }
     const old = units.flatMap(u => u.aliases); if (old.length) fact('Earlier codes', old.join(', '), 'These stay reserved for their unit. NUT IDs already removed when the backup was made stay removed. The other previous IDs keep working.');
   } else fact('NUT server', 'Off');
   if (prefs) {
@@ -1475,9 +1494,9 @@ function showReview(d, text, clockNow) {
   else fact('Local history', history ? 'None recorded yet' : 'Not in this backup', history ? '' : 'This backup has settings only.');
   $('rLost').textContent = history?.any ? "Readings and events from after the backup was made aren't in it. A central dashboard keeps any it received, but doesn't copy them to this Pi."
     : `Local history starts empty.${history ? '' : ' A newer backup from the old Pi can include it.'} A central dashboard keeps what it already received, but doesn't copy it to this Pi.`;
-  const turned = panel.rotate === 180 ? 'Rotated 180°' : 'Standard';
-  fact('E-paper display', panel.enabled ? `On, ${turned.toLowerCase()}` : 'Off', panel.enabled ? 'Choose below whether to use it on this Pi.' : 'If this Pi has one, turn it on in Admin afterwards.');
-  $('rTurn').textContent = `Its rotation (${turned}) is kept either way.`; $('rPanel').hidden = !panel.enabled;
+  const turned = panel.rotate === 180 ? 'Rotated 180°' : 'Standard', look = LOOKS[panel.layout ?? 'current'];
+  fact('E-paper display', panel.enabled ? `On, ${look.toLowerCase()}, ${turned.toLowerCase()}` : 'Off', panel.enabled ? 'Choose below whether to use it on this Pi.' : 'If this Pi has one, turn it on in Admin afterwards.');
+  $('rTurn').textContent = `Its layout (${look}) and rotation (${turned}) are kept either way.`; $('rPanel').hidden = !panel.enabled;
   $('rLink').textContent = prefs?.paired === false ? 'This Pi starts as Standalone. You can connect it later with an invitation.'
     : `${prefs ? 'The old Pi was linked to one. ' : ''}This Pi starts as Standalone, without the old link. ${prefs ? 'To' : 'If the old Pi was linked, to'} take over, create a replace invitation in the central dashboard and enter it in Admin here.`;
   $('rNut').replaceChildren(...facts);
@@ -1487,19 +1506,59 @@ function showReview(d, text, clockNow) {
   drawPorts(); $('rReview').hidden = false;
   bringTimer = setTimeout(() => { if (!restoring) dropRestore('The review expired after 10 minutes. Open the backup again.', true); }, 590000);
 }
+// Capacities from a saved full capacity test, which replace the baseline Ah of each pack. Null when there are none.
+function measuredRead(m) {
+  if (m === null || m === undefined) return null;
+  const packs = Object.keys(m.packs).sort((a, b) => (b === 'FF') - (a === 'FF') || (a < b ? -1 : 1)); if (!packs.length) throw Error();
+  return ['Measured capacities', packs.map(a => {
+    const { ah, wh } = m.packs[a]; if (!/^(FF|0[0-5])$/.test(a) || ![ah, wh].every(v => typeof v === 'number' && Number.isFinite(v) && v > 0)) throw Error();
+    return `${a === 'FF' ? 'HOST' : `EB\u00a0${parseInt(a, 16)}`}\u00a0${ah.toLocaleString('en-US', { maximumFractionDigits: 1 })}\u00a0Ah / ${Math.round(wh).toLocaleString('en-US')}\u00a0Wh`;
+  }).join(' · '), "From a full capacity test. These Ah replace each pack's baseline capacity. The shutdown settings don't change. Keep the same physical battery packs and use an RS485 adapter."];
+}
+// Capacities chosen by hand in Admin: 75 or 60 Ah from the label, or 'bms:3650', the Wh the pack's BMS reported. Null when there are none.
+function ratedRead(m, over) {      // over: a full test's measured capacities replace these
+  if (m === null || m === undefined) return null;
+  const packs = Object.keys(m).sort((a, b) => (b === 'FF') - (a === 'FF') || (a < b ? -1 : 1)); if (!packs.length) throw Error();
+  let bms = false;
+  const list = packs.map(a => {
+    const v = m[a], wh = typeof v === 'string' && /^bms:[1-9]\d{3,4}$/.test(v) ? Number(v.slice(4)) : 0;
+    if (!/^(FF|0[0-5])$/.test(a) || !(v === 75 || v === 60 || (wh >= 1000 && wh <= 10000))) throw Error();
+    if (wh) bms = true;
+    return `${a === 'FF' ? 'HOST' : `EB\u00a0${parseInt(a, 16)}`} ${wh ? `${wh.toLocaleString('en-US')}\u00a0Wh (BMS)` : `${v}\u00a0Ah`}`;
+  }).join(' · ');
+  return ['Saved pack capacities', list, `${over ? 'Not used now. The measured capacities replace these.' : 'For the charge estimate.'}${bms ? " BMS values are what the packs reported. They aren't proven to be usable AC energy. Check them in Admin after the restore." : ''}`];
+}
+// Measured pack capacities and load-based points of a migrated unit, as [name, value, detail]. Null for a normal setup.
+function calRead(c, over) {         // over: a full test's measured capacities replace these
+  if (c === null || c === undefined) return null;
+  const t = c.thresholds, n = (v, unit) => { if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) throw Error(); return `${v.toLocaleString('en-US')}\u00a0${unit}`; }, cell = v => `${n(v, 'V').replace(/^[\d.,]+/, v.toFixed(2))}`;
+  const packs = Object.keys(c.pack_ah).sort((a, b) => (b === 'FF') - (a === 'FF') || (a < b ? -1 : 1));
+  if (!packs.length || !packs.every(a => /^(FF|0[0-5])$/.test(a)) || !Array.isArray(t.groups) || !t.groups.length) throw Error();
+  return [[over ? 'Baseline capacities' : 'Pack capacities', packs.map(a => `${a === 'FF' ? 'HOST' : `EB\u00a0${parseInt(a, 16)}`} ${n(c.pack_ah[a], 'Ah')}`).join(' · '), over ? 'Not used now. The measured capacities replace these.' : `Measured, at ${n(t.nominal_v, 'V')} nominal. Read-only.`],
+    ...t.groups.map(g => {
+      const name = plain(g.label, 64) || plain(g.name, 16), timed = g.before_cut_min !== null && g.before_cut_min !== undefined; if (!name) throw Error();
+      return [name, timed ? `${n(g.before_cut_min, 'min')} before the reserve, at ${n(t.network_load_w, 'W')}` : `Leaves ${n(t.network_hold_h, 'h')} at ${n(t.network_load_w, 'W')} above the reserve, plus shutdown time`,
+        `${n(g.shutdown_min, 'min')} to shut down${timed ? '' : `, at the load on battery or ${n(t.full_load_w, 'W')} if that isn't known`}.${g.backup_cell_v ? ` Backup: lowest cell at ${cell(g.backup_cell_v)}.` : ''}`];
+    }),
+    ['Reserve', n(t.reserve_wh, 'Wh'), t.reserve_cell_v ? `Backup: lowest cell at ${cell(t.reserve_cell_v)}.` : ''],
+    ['Recovery wait', `${n(t.restore_min, 'min')} of stable grid power`, '']];
+}
 function drawPorts() {
-  const list = bring.units.filter(u => u.rs485); $('rAdapters').hidden = !list.length;
+  const list = bring.units.filter(u => u.rs485); $('rAdapters').hidden = !list.length; $('rBleOk').hidden = !rBle();
   $('rPorts').replaceChildren(...list.map(u => {
     const select = document.createElement('select'), now = bring.ports.get(u.id), taken = new Map([...bring.ports].filter(([id, p]) => p && id !== u.id).map(([id, p]) => [p, id]));
     select.id = `rPort-${u.id}`; select.dataset.unit = u.id;
-    select.append(new Option('Choose…', '?', false, now === undefined), new Option('Bluetooth only', '', false, now === ''), ...bring.found.map(a => {
+    select.append(new Option('Choose…', '?', false, now === undefined), ...(u.wired ? [] : [new Option('Bluetooth only', '', false, now === '')]), ...bring.found.map(a => {
       const by = bring.units.find(x => x.id === taken.get(a.port)), o = new Option(by ? `${a.label} (used by ${by.name})` : a.label, a.port, false, a.port === now); o.disabled = !!by; return o;
     }));
     select.onchange = () => { if (select.value === '?') bring.ports.delete(u.id); else bring.ports.set(u.id, select.value); drawPorts(); $(select.id).focus(); };
     const label = tag('label', u.name); label.htmlFor = select.id;
-    const field = tag('div', label, select); field.className = 'field'; return field;
+    const field = tag('div', label, select); field.className = 'field';
+    if (u.wired) { const hint = tag('div', u.sized ? "Required for this unit's measured capacities." : "Required because the saved shutdown settings use the lowest cell voltage. Bluetooth can't read it."); hint.className = 'hint'; hint.id = `${select.id}-need`; select.setAttribute('aria-describedby', hint.id); field.append(hint); }
+    return field;
   }));
 }
+const rBle = () => bring.units.some(u => u.rs485 && !u.wired);   // a unit with measured capacities or lowest-cell settings can't go without its adapter
 $('rFind').onclick = async () => {
   if (restoring || !bring) return;
   const mine = bring; holdRestore(true); $('rFindState').className = ''; $('rFindState').textContent = 'Looking for adapters…';
@@ -1508,18 +1567,18 @@ $('rFind').onclick = async () => {
   holdRestore(false);
   if (mine !== bring || !res) return;
   if (res.ok) try { list = readAdapters(res.data); } catch (x) { res = { error: "The adapter list couldn't be read." }; }
-  if (!list) { $('rFindState').className = 'err'; $('rFindState').textContent = `${res.error} Try Autofind again, or choose Bluetooth only.`; return; }
+  if (!list) { $('rFindState').className = 'err'; $('rFindState').textContent = `${res.error} Try Autofind again${rBle() ? ', or choose Bluetooth only' : ''}.`; return; }
   let lost = 0; bring.found = list;
   for (const [id, p] of bring.ports) if (p && !list.some(a => a.port === p)) { bring.ports.delete(id); lost++; }
   drawPorts();
-  $('rFindState').textContent = `${list.length ? `${list.length} USB serial ${list.length === 1 ? 'adapter' : 'adapters'} found. Choose the one wired to each unit.` : 'No USB serial adapters found. Plug one in and try again, or choose Bluetooth only.'}${lost ? ' A choice was cleared because its adapter is gone.' : ''}`;
+  $('rFindState').textContent = `${list.length ? `${list.length} USB serial ${list.length === 1 ? 'adapter' : 'adapters'} found. Choose the one wired to each unit.` : `No USB serial adapters found. Plug one in and try again${rBle() ? ', or choose Bluetooth only' : ''}.`}${lost ? ' A choice was cleared because its adapter is gone.' : ''}`;
 };
 $('restoreForm').addEventListener('change', e => { if (e.target.matches('[aria-invalid]')) unmark(e.target); });
 $('restoreForm').onsubmit = async e => {
   e.preventDefault(); if (restoring) return;
   if (!bring) return $('rOpen').click();
   unmarkAll($('restoreForm')); $('rError').textContent = '';
-  for (const u of bring.units) if (u.rs485 && !bring.ports.has(u.id)) mark($(`rPort-${u.id}`), 'Choose an adapter or Bluetooth only.');
+  for (const u of bring.units) if (u.rs485 && !bring.ports.has(u.id)) mark($(`rPort-${u.id}`), u.wired ? 'Choose the RS485 adapter.' : 'Choose an adapter or Bluetooth only.');
   if (bring.panel && !rPanels().some(r => r.checked)) mark($('rEpaperOn'), 'Choose whether the HAT+ is installed.');
   if (!$('rOff').checked) mark($('rOff'), 'Turn the old Pi off first.');
   if (bring.nut && !$('rAddr').checked) mark($('rAddr'), 'Check the network address first.');

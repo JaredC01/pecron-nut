@@ -4,6 +4,7 @@
 //   n.pending  '' or why leaving now would lose something
 //   n.reload() reads the saved settings again; open forms keep what was typed
 //   n.clear()  empties every secret field
+//   n.recipients  an empty place under Email, for the address list fleet.js draws on a Hybrid Pi (null in setup)
 // Secrets are write-only: the server never returns them, and each save attempt empties the fields.
 window.PNUT_NOTIFY = (() => {
   const URL_ = '/api/notifications';
@@ -95,7 +96,7 @@ window.PNUT_NOTIFY = (() => {
       field('email', 'sender', 'Sender address', { only: 'graph smtp', type: 'email', attrs: 'placeholder="alerts@example.invalid"' }) +
       field('email', 'username', 'Username', { only: 'smtp', opt: true, hint: "Leave blank if the server doesn't need a sign-in." }) +
       field('email', 'secret', 'Client secret', { only: 'graph smtp', secret: true }) +
-      field('email', 'secret_expires', 'Secret expires', { only: 'graph', opt: true, type: 'date', hint: 'Shown in Entra. Global admins are warned 30&nbsp;days before.' }),
+      field('email', 'secret_expires', 'Secret expires', { only: 'graph', opt: true, type: 'date' }),
     pushover: () => onBox('pushover', 'Send alerts with Pushover') +
       field('pushover', 'token', 'Application API token', { secret: true }) + field('pushover', 'group', 'Delivery group key', { secret: true }) +
       `<div class="pn-wide pn-hint" style="margin:0">Create both at pushover.net. Everyone in the delivery group gets the alerts. To replace either one, enter both.</div>`,
@@ -111,7 +112,7 @@ window.PNUT_NOTIFY = (() => {
     <form class="pn-form" novalidate autocomplete="off" hidden><div class="pn-grid">${FORM[ch]()}</div>
       <div class="pn-msg pn-bad" data-p="formError" role="alert"></div>
       <div class="pn-btns"><button class="primary">Save ${LOWER[ch]} settings</button><button type="button" data-a="cancel">Cancel</button></div></form>
-    <div class="pn-msg" data-p="msg" role="status"></div></section>`;
+    <div class="pn-msg" data-p="msg" role="status"></div>${ch === 'email' && !setup ? '<div data-p="recipients"></div>' : ''}</section>`;
 
   const option = (v, title) => `<label class="pn-opt"><input type="radio" name="mode" value="${v}" id="pn-links-${v}"${v === 'off' ? '' : ` aria-describedby="pn-links-${v}-h"`}><span>${title}${v === 'off' ? '' : `<small id="pn-links-${v}-h"></small>`}</span></label>`;
   const LINKS = `<section class="pn-ch" data-ch="links" aria-labelledby="pn-links-t" hidden>
@@ -186,7 +187,10 @@ window.PNUT_NOTIFY = (() => {
       if (document.activeElement !== to && (!to.value || to.value === to.dataset.was)) to.value = data.recipient || '';
       to.dataset.was = data.recipient || '';
       const who = part('email', 'who'); who.hidden = !usable; who.className = `pn-line${n ? '' : ' warn'}`;
-      who.textContent = n ? `${people} get${n === 1 ? 's' : ''} email alerts.${setup ? '' : ' Change who under Users and Site Access.'}`
+      const hybrid = data.hybrid_recipients === true && !setup;   // the central dashboard's list, plus local admins who added themselves
+      who.textContent = hybrid ? (n ? `${people} get${n === 1 ? 's' : ''} this Pi’s email alerts. See Fallback email addresses below.`
+          : 'Nobody gets this Pi’s email alerts yet. Turn on a bell under Site Access in the central dashboard, or add yourself with Fallback email addresses below.')
+        : n ? `${people} get${n === 1 ? 's' : ''} email alerts.${setup ? '' : ' Change who under Users and Site Access.'}`
         : setup ? (data.recipient ? 'Your address is saved, but email alerts are off for it. After setup, turn on its bell under Site Access in Admin.' : 'Nobody gets email alerts yet. Enter your address below and save it.')
         : 'Nobody gets email alerts yet. Add an email under Users, then turn on that person’s bell under Site Access.';
       const exp = part('email', 'expiry'), days = e.provider === 'graph' && e.secret_expires ? Math.ceil((Date.parse(e.secret_expires + 'T00:00:00') - Date.now()) / 864e5) : null;
@@ -234,6 +238,8 @@ window.PNUT_NOTIFY = (() => {
         form(ch).querySelectorAll('[data-only]').forEach(x => { x.hidden = !x.dataset.only.split(' ').includes(p); });
         q('label[for=pn-email-secret]').textContent = smtp ? 'Password' : 'Client secret value';
         mask(inp(ch, 'secret'), kept);
+        // Who gets the warning: the same role has another name on a Pi, where setup always runs. An older server doesn't say which it is
+        hint('secret_expires', `Shown in Entra. ${setup || data.standalone === true ? 'Pi admins (this Pi only)' : data.standalone === false ? 'Global admins of this central dashboard' : 'Dashboard admins'} are warned 30\u00a0days before.`);
         hint('secret', kept ? 'Leave blank to keep the saved one.' : data.email.has_secret && data.email.provider === p ? (smtp ? 'Enter it again, because the server or username changed.' : 'Enter it again, because the tenant or client ID changed.')
           : smtp ? (user ? '' : 'Only needed with a username.') : 'The secret’s Value from Entra, not its ID.');
       } else {
@@ -399,7 +405,7 @@ window.PNUT_NOTIFY = (() => {
     addEventListener('pagehide', clear);
     reload();
     return {
-      reload, clear, get data() { return data; },
+      reload, clear, recipients: part('email', 'recipients'), get data() { return data; },
       get pending() {
         if (busy) return 'Alert settings are still being saved or tested. Wait for that to finish.';
         const ch = data && Object.keys(SECRETS).find(dirty);

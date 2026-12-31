@@ -10,9 +10,10 @@ const dur = s => { s = Math.round(s || 0); const h = Math.floor(s / 3600), m = M
 const lacks = part => S?.capabilities?.[part] === false;
 const noRs = () => lacks('rs485'), noPanel = () => lacks('epaper');
 // Monitoring-only installs (manual_ac explicitly false): sizing is practice until the node says a control is armed.
-const monitorOnly = () => lacks('manual_ac');
-const practiceStop = () => monitorOnly() && S.shutdown?.armed?.nut !== true;
-const practiceAc = () => monitorOnly() && S.shutdown?.armed?.ac !== true;
+// With a protection state, manual_ac only says whether AC can be switched right now; practice follows protection.armed.
+const monitorOnly = () => !S?.protection && lacks('manual_ac');
+const practiceStop = () => S?.protection ? S.protection.armed !== true : monitorOnly() && S.shutdown?.armed?.nut !== true;
+const practiceAc = () => S?.protection ? S.protection.armed !== true : monitorOnly() && S.shutdown?.armed?.ac !== true;
 // The switch reads off while output is measured (AC) or watts flow (DC). Both facts are shown; neither one is taken as the state.
 const acClash = () => S?.switches?.ac_conflict === true, dcClash = () => S?.switches?.dc_conflict === true;
 const clashBox = text => `<div style="border-left:4px solid var(--warning);background:var(--surface-2);border-radius:4px;padding:8px 12px;margin-top:8px;font-size:13px">${text}</div>`;
@@ -64,15 +65,18 @@ const kv = rows => rows.map(([k, v]) => `<span>${esc(k)}</span><span>${v}</span>
 
 // vcgencmd get_throttled reports active conditions in bits 0-3 and
 // occurrences since boot in bits 16-19. Keep the original mask in Diagnostics.
-function piPowerText(raw) {
-  if (typeof raw !== 'string' || !/^0x[0-9a-f]{1,8}$/i.test(raw)) return 'Power flags unavailable';
+function piFlagsOf(raw) {
+  if (typeof raw !== 'string' || !/^0x[0-9a-f]{1,8}$/i.test(raw)) return null;
   const flags = Number(raw);
-  if (!flags) return '✓ No power or thermal warnings';
   const labels = ['undervoltage', 'CPU frequency cap', 'throttling', 'soft temperature limit'];
   const describe = mask => labels.filter((_, bit) => mask & (1 << bit)).join(', ');
-  const active = describe(flags);
-  const earlier = describe((flags >>> 16) & ~flags);
-  const unknown = (flags & ~0x000f000f) >>> 0;
+  return { flags, active: describe(flags), earlier: describe((flags >>> 16) & ~flags), unknown: (flags & ~0x000f000f) >>> 0 };
+}
+function piPowerText(raw) {
+  const known = piFlagsOf(raw);
+  if (!known) return 'Power flags unavailable';
+  const { flags, active, earlier, unknown } = known;
+  if (!flags) return '✓ No power or thermal warnings';
   const lines = [];
   if (active) lines.push('Active at last reading · ' + active);
   else if (!unknown) lines.push('No active warnings');
@@ -177,7 +181,7 @@ function lvChips(view, counts) {
 document.addEventListener('change', ev => {
   const t = ev.target; if (!t.dataset || !t.dataset.lv) return;
   const sel = new Set(lvGet(t.dataset.view)); t.checked ? sel.add(t.dataset.lv) : sel.delete(t.dataset.lv);
-  localStorage.setItem('pnut.levels.' + t.dataset.view, JSON.stringify([...sel])); render();
+  localStorage.setItem('pnut.levels.' + t.dataset.view, JSON.stringify([...sel])); renderStatus();
 });
 // standard: cell voltages in V (3 decimals); differences between cells (spread) in mV
 const cellV = mv => mv == null ? '–' : fmt(mv / 1000, 3) + '\u00a0V';
@@ -215,9 +219,9 @@ const chartRO = new ResizeObserver(es => es.forEach(e => {
   const el = e.target, w = Math.round(e.contentRect.width);
   if (el._draw && w && Math.abs(w - (el._w || 0)) > 2) el._draw();
 }));
-function chartBox(el, fn, args) {
+function chartBox(el, fn, args, minWidth = 240) {
   el._draw = () => fn(el, ...args); if (!el._obs) { chartRO.observe(el); el._obs = true; }
-  return el._w = Math.max(240, Math.round(el.clientWidth || 400));
+  return el._w = Math.max(minWidth, Math.round(el.clientWidth || 400));
 }
 function seriesValues(data) {
   return data.flatMap(s => s.v.concat(s.min || [], s.max || [])).filter(Number.isFinite);
@@ -284,8 +288,10 @@ function historyPeak(rows, key, stampKey) {
   // A grouped row without its peak minute only tells us which window held the peak.
   return {...peak, prefix: !exact && peak.r.step > 1 ? 'in window from' : 'on', when: historyStamp(exact ? t : peak.r.t)};
 }
+// Overview history charts share one crosshair.
+const linkedPoint = i => document.querySelectorAll('#chV svg,#chW svg,#chC svg,#chEst svg,#chPi svg').forEach(svg => svg.showPoint?.(i));
 function lineChart(el, data, o) {
-  const W = chartBox(el, lineChart, [data, o]), H = o.h || 170, L = 46, R = 10, T = o.padT ?? 8, B = o.padB ?? 20;
+  const W = chartBox(el, lineChart, [data, o], o.minWidth), H = o.h || 170, L = 46, R = 10, T = o.padT ?? 8, B = o.padB ?? 20;
   const xs = Math.max(2, data[0].v.length);
   const vals = seriesValues(data);
   if (!vals.length) {
@@ -319,6 +325,16 @@ function lineChart(el, data, o) {
     const x = Math.min(W - R - 2, X(a));
     s += `<rect x="${x}" y="${T}" width="${Math.max(2, Math.min(W - R, X(b)) - x)}" height="${H - T - B}" fill="var(--band)"/>`;
   });
+  let lastLabelY = -Infinity;
+  for (const {value, label} of o.guides || []) {
+    if (!Number.isFinite(value) || value < lo || value > hi) continue;
+    const y = Y(value);
+    s += `<line class="guide" x1="${L}" x2="${W-R}" y1="${y}" y2="${y}" stroke="var(--ink-2)" stroke-dasharray="4 3"><title>${esc(label)}</title></line>`;
+    const by = y < T + 15 ? y + 13 : y - 4;
+    const right = by - lastLabelY < 15;
+    lastLabelY = by;
+    s += `<text class="reflabel" text-anchor="${right ? 'end' : 'start'}" x="${right ? W-R-4 : L+4}" y="${by}">${esc(label)}</text>`;
+  }
   const inScale = o.ref != null && o.ref >= lo && o.ref <= hi;
   if (inScale) s += `<line x1="${L}" x2="${W - R}" y1="${Y(o.ref)}" y2="${Y(o.ref)}" stroke="${o.refColor || 'var(--critical)'}" stroke-dasharray="4 3" stroke-width="1.5"/>`;
   let refText = '';
@@ -357,18 +373,24 @@ function lineChart(el, data, o) {
   s += refText + `<line class="xh" y1="${T}" y2="${H - B}" stroke="var(--axis)" visibility="hidden"/></svg><div class="tip"></div>`;
   el.innerHTML = s;
   const svg = el.querySelector('svg'), tip = el.querySelector('.tip'), cross = el.querySelector('.xh');
-  svg.showPoint = i => {
+  svg.showPoint = (i, measuredWidth) => {
     if (i == null) { tip.style.display = 'none'; cross.setAttribute('visibility', 'hidden'); return; }
-    const r = svg.getBoundingClientRect();
-    if (!r.width) return;
+    const width = measuredWidth ?? svg.getBoundingClientRect().width;
+    if (!width) return;
     cross.setAttribute('x1', X(i)); cross.setAttribute('x2', X(i)); cross.setAttribute('visibility', 'visible');
     tip.style.display = 'block';
     tip.innerHTML = `<b>${o.xfmt(i)}</b><br>` + (o.tipFn ? o.tipFn(i) : data.map(d => `${data.length > 1 ? esc(d.name) + ': ' : ''}${fmt(d.v[i], o.dec ?? 0)} ${o.unit}`).join('<br>'));
-    const x = X(i) / W * r.width, w = tip.offsetWidth;
-    tip.style.left = Math.max(0, x + 10 + w <= r.width ? x + 10 : x - w - 10) + 'px'; tip.style.top = '4px';
+    const x = X(i) / W * width;
+    const place = w => {
+      tip.style.left = Math.max(0, x + 10 + w <= width ? x + 10 : x - w - 10) + 'px';
+      tip.style.top = '4px';
+    };
+    if (measuredWidth != null) return {tip, place};
+    place(tip.offsetWidth);
   };
   const point = i => {
-    if (o.linked) document.querySelectorAll('#chV svg,#chW svg,#chC svg,#chEst svg').forEach(other => other.showPoint?.(i));
+    if (o.onPoint) o.onPoint(i);
+    else if (o.linked) linkedPoint(i);
     else svg.showPoint(i);
   };
   svg.onmousemove = e => {
@@ -545,6 +567,11 @@ function seqView() {
   const restarts = SD.wait_restarts ? ` · ${SD.wait_restarts} dropout${SD.wait_restarts > 1 ? 's' : ''} restarted the wait` : '';
   const dark2 = ' · the rack is without power';
   const told2 = allTold ? 'All stages told' : `Hosts told ${hhmm(firstTold)}`;
+  // Turned off on purpose: the stages stay told, but nothing is pending and nothing turns AC back on.
+  if (SD.phase === 'shutting_down' && SD.ac_off_reason === 'manual' && S.switches?.ac === false && !acClash()) return { step: 3, cls: 'wait',
+    badge: ['AC OUTPUT OFF', 'var(--warning)', dark], text: 'Turned off by hand',
+    line: `${S.grid?.present === true ? '<b>Grid present</b>' : onb} · AC stays off until someone turns it on`,
+    sub: { 2: told2, 3: SD.ac_off_at ? 'Since ' + hhmm(SD.ac_off_at) : 'By hand', 4: 'Not used', 5: 'By hand, not automatic' } };
   if (SD.phase === 'shutting_down') {
     const grid = S.grid && S.grid.present === true;
     return { step: 2, cls: would ? 'would' : '',
@@ -666,6 +693,163 @@ function renderPiUps(unreachable) {
     `<div>Cell ${i + 1}<b>${val(v, x => fmt(x, 3) + NB + 'V')}</b></div>`).join('')}</div>` : '';
 }
 
+// ---------- Pi: health, live usage, and one graph beside each reading ----------
+const piIcon = (shape, color, mark) => `<svg viewBox="0 0 24 24" aria-hidden="true">${shape === 'disc' ? `<circle cx="12" cy="12" r="11" fill="${color}"/>`
+  : `<path d="M12 2.5L23 21.5H1z" fill="${color}" stroke="${color}" stroke-width="1.5" stroke-linejoin="round"/>`}${mark}</svg>`;
+const piBang = ink => `<path d="M12 9v6" stroke="${ink}" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="18.4" r="1.4" fill="${ink}"/>`;
+const PI_LOOK = {
+  ok: ['var(--good)', piIcon('disc', 'var(--good)', '<path d="M6.8 12.4l3.6 3.6 6.8-7.4" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>')],
+  warn: ['var(--warning)', piIcon('triangle', 'var(--warning)', piBang('#111'))],
+  crit: ['var(--critical)', piIcon('triangle', 'var(--critical)', piBang('#fff'))],
+  unknown: ['#7a7a7a', piIcon('disc', '#6a6a6a', '<text x="12" y="17" text-anchor="middle" font-size="15" font-weight="700" fill="#fff">?</text>')],
+};
+// [look, badge text, second line]. Undervoltage or throttling right now is critical. A red badge names only what is
+// active: earlier and unrecognized flags stay in Diagnostics. An unrecognized bit never hides a known warning.
+function piHealth(raw) {
+  const known = piFlagsOf(raw);
+  if (!known) return ['unknown', 'Unknown · flags unavailable', ''];
+  const { flags, active, earlier, unknown } = known;
+  const before = earlier && 'Earlier this boot: ' + earlier, odd = unknown ? 'Unrecognized flags: 0x' + unknown.toString(16) : '';
+  if (!flags) return ['ok', 'OK · no issues this boot', ''];
+  if (flags & 0b0101) return ['crit', 'Active now: ' + active, ''];
+  if (active) return ['warn', 'Active now: ' + active, [before, odd].filter(Boolean).join(' · ')];
+  return before ? ['warn', before, odd] : ['unknown', 'Unknown · unrecognized flags 0x' + unknown.toString(16), ''];
+}
+const PI_ROWS = [
+  { key: 'pi_cpu_pct', name: 'CPU', unit: '%', lo: 0, hi: 100, scale: (v, full) => [0, full ? 100 : [10, 20, 50].find(top => Math.max(...v) <= top) || 100] },
+  { key: 'pi_ram_pct', name: 'RAM', unit: '%', lo: 0, hi: 100, scale: () => [0, 100] },
+  // Auto spans at least 20 °C, so small changes look small. These are display limits, not warning levels.
+  { key: 'pi_temp_c', name: 'CPU temp', unit: '°C', lo: -40, hi: 150, scale: (v, full) => {
+    const min = Math.min(...v), max = Math.max(...v);
+    let lo = Math.floor(min / 5) * 5, hi = Math.ceil(max / 5) * 5;
+    if (full) return [Math.min(0, lo), Math.max(100, hi)];
+    while (hi - lo < 20) if (min - lo <= hi - max) lo -= 5; else hi += 5;
+    return [lo, hi];
+  } },
+];
+// A stored minute counts only as a whole [average, minimum, maximum] inside the possible range.
+const piTriple = (row, d) => { const t = row?.[d.key]; return Array.isArray(t) && [0, 1, 2].every(i => Number.isFinite(t[i]) && t[i] >= d.lo && t[i] <= d.hi) ? t : null; };
+// Apply the same sensor limits and history requirements in both overviews.
+function piReadings(p, history, stale = false, waiting = false) {
+  const NB = '\u00a0';
+  const inside = (v, d) => Number.isFinite(v) && v >= d.lo && v <= d.hi;
+  const why = v => stale ? (waiting ? 'waiting' : 'no current reading') : v === undefined ? 'not reported' : v === null ? 'waiting' : v === '' ? 'unavailable' : 'invalid reading';
+  // No peak without stored history. The reading now counts too: its minute may not be stored yet.
+  const peak = (d, now) => {
+    const highs = history.map(r => piTriple(r, d)?.[2]).filter(Number.isFinite);
+    return highs.length ? `peak ${fmt(highs.reduce((a, b) => Math.max(a, b), now))}${NB}${d.unit}` : '';
+  };
+  const [cpuRow, ramRow, tempRow] = PI_ROWS;
+  const cpu = !stale && inside(p.cpu_pct, cpuRow) ? p.cpu_pct : null;
+  const heat = typeof p.temp_c === 'string' && p.temp_c.trim() ? Number(p.temp_c) : p.temp_c;
+  const temp = !stale && inside(heat, tempRow) ? heat : null;
+  const total = Number.isFinite(p.ram_total_mib) && p.ram_total_mib > 0 ? p.ram_total_mib : null;
+  const used = Number.isFinite(p.ram_used_mib) && p.ram_used_mib >= 0 ? p.ram_used_mib : null;
+  const gib = (total ?? used) >= 1024, size = v => gib ? fmt(v / 1024, 1) : fmt(v), unit = NB + (gib ? 'GiB' : 'MiB');
+  const both = used != null && total != null, ram = !stale && both && used <= total ? used / total * 100 : null;
+  const ramNote = ram != null ? `${size(used)} of ${size(total)}${unit}` : stale || both || (used == null && total == null) ? why(p.ram_used_mib)
+    : used != null ? `${size(used)}${unit} used` : `${size(total)}${unit} total`;
+  return {cpu, ram, temp, ramNote,
+    cpuNote: cpu == null ? why(p.cpu_pct) : peak(cpuRow, cpu),
+    tempNote: temp == null ? why(p.temp_c) : peak(tempRow, temp)};
+}
+// Live readings, drawn on every status. cpu_pct is null until the node has measured once, temp_c is text and empty when
+// the Pi can't read it, and older nodes leave fields out. None of these is ever shown as 0 or as healthy.
+function renderPi() {
+  const p = S?.pi || {}, NB = '\u00a0', waiting = !S && (starting() || !statusFailed);
+  const stale = !S || statusFailed || !!(S.dash && !S.dash.reachable);
+  const [look, text, more] = stale ? ['unknown', waiting ? 'Waiting for the first reading' : 'Unknown · no current reading', ''] : piHealth(p.throttled);
+  const [color, icon] = PI_LOOK[look];
+  $('piHealth').style.setProperty('--c', color);
+  $('piHealth').innerHTML = icon + `<span>${text}</span>`;
+  $('piMore').textContent = more;
+  const up = Number.isFinite(p.uptime_s) && p.uptime_s >= 0 && !stale ? p.uptime_s : null;
+  $('piUp').textContent = up == null ? '–' : up >= 86400 ? `${Math.floor(up / 86400)}${NB}d ${Math.floor(up % 86400 / 3600)}${NB}h` : dur(up);
+
+  const row = (d, v, note) => `<div>${d.name} <b>${v == null ? '–' : fmt(v) + NB + d.unit}</b><small>${note}</small></div>`;
+  const {cpu, ram, temp, cpuNote, ramNote, tempNote} = piReadings(p, histHours == null ? [] : HIST, stale, waiting);
+  $('piUse').innerHTML = row(PI_ROWS[0], cpu, cpuNote) + row(PI_ROWS[1], ram, ramNote)
+    + row(PI_ROWS[2], temp, tempNote) + `<div>Last ${range > 48 ? range / 24 + NB + 'd' : range + NB + 'h'}</div>`;
+}
+// Three graphs in one drawing, on the same minute slots as the History charts, so the time grid runs straight through.
+function piTrends(el, rows, options, full) {
+  chartBox(el, piTrends, [rows, options, full]);
+  const W = el._w = Math.max(140, Math.round(el.clientWidth || 300)), PITCH = 46, PH = 36, L = 42, R = 5, TOP = 4;
+  const H = PITCH * PI_ROWS.length + 14, bottom = PITCH * (PI_ROWS.length - 1) + TOP + PH, n = rows.length, plot = W - L - R;
+  const X = i => L + plot * i / Math.max(1, n - 1);
+  let s = '';
+  if (n) {
+    const HOUR = 3600e3, t0 = rows[0].t, t1 = rows[n - 1].t, wide = q => plot * q / Math.max(1, t1 - t0);
+    const step = [.25, .5, 1, 2, 3, 6, 12, 24, 48, 72, 120, 168, 240, 360].map(h => h * HOUR).find(q => wide(q) >= 36) || 720 * HOUR;
+    const sparse = wide(step) < 56;   // a line at every step, a label at every other one
+    let labeled = false;
+    for (let t = Math.ceil(t0 / step) * step, i = 0; t <= t1; t += step) {
+      while (rows[i].t < t) i++;
+      const x = X(i);
+      s += `<line x1="${x}" x2="${x}" y1="${TOP}" y2="${bottom}" stroke="var(--grid)"/>`;
+      if (W - x < 20 || (sparse && t / step % 2)) continue;
+      labeled = true;
+      s += `<text x="${x}" y="${H - 1}" text-anchor="${x < L + 18 ? 'start' : 'middle'}">${t % (24 * HOUR) === 0 ? historyDay(t) : historyClock(t)}</text>`;
+    }
+    // A short range can miss every labeled step: say at least when it starts.
+    if (!labeled) s += `<text x="${L}" y="${H - 1}" text-anchor="start">${historyClock(t0)}</text>`;
+  }
+  const k = Math.max(1, Math.round(n / 96));   // about 96 averages across the range: the trend, not every wiggle
+  PI_ROWS.forEach((d, r) => {
+    const top = TOP + r * PITCH, base = top + PH;
+    s += `<line x1="${L}" x2="${W - R}" y1="${top}" y2="${top}" stroke="var(--grid)"/><line x1="${L}" x2="${W - R}" y1="${base}" y2="${base}" stroke="var(--axis)"/>`;
+    // Split at the same gaps as the other charts first, so averaging never reaches across one.
+    const runs = []; let last = -Infinity;
+    rows.forEach((q, i) => {
+      const t = piTriple(q, d);
+      if (!t) return;
+      if (i - last - 1 > options.bridge) runs.push([]);
+      last = i;
+      const run = runs.at(-1), slot = Math.floor(i / k), weight = q.minutes || 1;
+      if (run.at(-1)?.slot !== slot) run.push({ slot, from: i, to: i, sum: 0, weight: 0 });
+      const a = run.at(-1);
+      a.to = i; a.sum += t[0] * weight; a.weight += weight;
+    });
+    if (!runs.length) {
+      s += `<text class="pi-none" x="${L + plot / 2}" y="${top + PH / 2 + 4}" text-anchor="middle">${histFailed ? 'History unavailable' : histHours == null ? 'Loading…' : 'No readings'}</text>`;
+      return;
+    }
+    const [lo, hi] = d.scale(runs.flat().map(a => a.sum / a.weight), full), Y = v => base - (v - lo) / (hi - lo) * PH;
+    s += `<text x="${L - 5}" y="${top + 8}" text-anchor="end">${hi}\u00a0${d.unit}</text><text x="${L - 5}" y="${base}" text-anchor="end">${lo}\u00a0${d.unit}</text>`;
+    for (const run of runs) {
+      const pts = run.map((a, j) => [X(run.length > 1 && !j ? a.from : run.length > 1 && j === run.length - 1 ? a.to : (a.from + a.to) / 2).toFixed(1), Y(a.sum / a.weight).toFixed(1)]);
+      const line = pts.map(p => p.join(' ')).join('L');
+      if (pts.length > 1) {
+        if (lo === 0) s += `<path d="M${pts[0][0]} ${base}L${line}L${pts.at(-1)[0]} ${base}Z" fill="var(--series-1)" opacity=".16"/>`;
+        s += `<path class="pi-line" d="M${line}" fill="none" stroke="var(--series-1)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+      }
+      const newest = run === runs.at(-1) && n - 1 - last <= options.bridge;   // no dot when the newest minutes are missing
+      if (newest || pts.length === 1) s += `<circle cx="${pts.at(-1)[0]}" cy="${pts.at(-1)[1]}" r="${newest ? 3 : 2}" fill="var(--series-1)"/>`;
+    }
+  });
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-size="11" fill="var(--ink-2)">${s}<line class="xh" y1="${TOP}" y2="${bottom}" stroke="var(--axis)" visibility="hidden"/></svg><div class="tip"></div>`;
+  const svg = el.querySelector('svg'), tip = el.querySelector('.tip'), cross = el.querySelector('.xh');
+  svg.showPoint = i => {
+    if (i == null || !rows[i]) { tip.style.display = 'none'; cross.setAttribute('visibility', 'hidden'); return; }
+    const x = X(i), dec = v => fmt(v, 1);
+    cross.setAttribute('x1', x); cross.setAttribute('x2', x); cross.setAttribute('visibility', 'visible');
+    tip.style.display = 'block';
+    tip.innerHTML = `<b>${options.xfmt(i)}</b><br>` + PI_ROWS.map(d => {
+      const t = piTriple(rows[i], d);
+      return `${d.name} · ` + (t ? `${dec(t[0])}${t[1] !== t[2] ? ` (${dec(t[1])}–${dec(t[2])})` : ''}\u00a0${d.unit}` : 'No reading');
+    }).join('<br>');
+    const w = tip.offsetWidth, room = el.clientWidth;
+    tip.style.left = Math.max(0, x + 10 + w <= room ? x + 10 : x - w - 10) + 'px'; tip.style.top = H + 4 + 'px';   // below the graphs, so all three stay readable
+  };
+  svg.onmousemove = e => {
+    if (!n) return;
+    const box = svg.getBoundingClientRect();
+    linkedPoint(Math.max(0, Math.min(n - 1, Math.round(((e.clientX - box.left) / box.width * W - L) / plot * (n - 1)))));
+  };
+  svg.onmouseleave = svg.onpointercancel = () => linkedPoint(null);
+  svg.onpointerdown = svg.onpointermove = e => { if (e.pointerType === 'touch') svg.onmousemove(e); };
+}
+
 // ---------- first readings ----------
 // Dashboard only (alerts.js): monitoring just started. The node's own page has no such flag and keeps its wording.
 const starting = () => window.PNUT_ALERTS?.initializing?.() === true;
@@ -687,8 +871,58 @@ const INIT_COLOR = '#2563a8', INIT_TEXT = 'Waiting for the first readings';
 function initBadge() { const b = $('stateBadge'); b.textContent = '⟳ INITIALIZING'; b.style.background = INIT_COLOR; b.style.color = '#fff'; }
 
 // ---------- render ----------
+// ---------- the Pi's own Admin page, from the central dashboard ----------
+// dash.local_admin comes from the server for this site's admins on a paired Pi: the full address, or null when there is
+// no current verified one. No field = no row. The address is checked again here and never built from other readings.
+const LOCAL_ADMIN = /^https:\/\/(10(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}|192\.168(\.(25[0-5]|2[0-4]\d|1?\d?\d)){2}|172\.(1[6-9]|2\d|3[01])(\.(25[0-5]|2[0-4]\d|1?\d?\d)){2}):8443\/admin$/;
+function renderLocalAdmin() {
+  const dash = S?.dash, link = $('localAdminLink'), value = dash?.local_admin;
+  const show = window.PNUT_DASH?.role === 'admin' && value !== undefined;
+  // A failed poll keeps the last readings on the page, but not this address: another device may have it by now.
+  let url = show && !statusFailed && dash.reachable === true && typeof value === 'string' && LOCAL_ADMIN.test(value) ? value : '';
+  // Cookies ignore the port, so a Pi on this dashboard's own address would replace this sign-in.
+  const shared = !!url && new URL(url).hostname === location.hostname;
+  if (shared) url = '';
+  $('localAdmin').hidden = !show;
+  link.hidden = !url;
+  $('localAdminOff').hidden = !!url;
+  // The element stays in place, so a refresh keeps keyboard focus on it.
+  if (!url) link.removeAttribute('href'); else if (link.getAttribute('href') !== url) link.href = url;
+  $('localAdminNote').textContent = !show ? '' : url ? 'Opens in a new tab. Requires access to the Pi\u2019s local network and a separate sign-in.'
+    : shared ? 'The Pi and this dashboard share an address. Signing in there would end this session.'
+    : 'No current verified address for this Pi. On its local network, use the address saved during setup.';
+}
+
+// ---------- shutdown protection: never implied by the monitoring badge ----------
+const PROTECTION = {
+  monitoring: ['Monitoring only', '', 'nothing is shut down or switched off automatically'],
+  practice: ['Practice', 'info', 'shutdown steps are only logged'],
+  ready: ['Ready, not armed', 'info', 'checks pass, but nothing is protected yet'],
+  active: ['Active', 'good', 'machines are shut down before the battery runs out'],
+  degraded: ['Degraded', 'bad', 'armed, but a check is failing'],
+  recommission: ['Must be armed again', 'warn', 'protection is off until an admin checks and arms it'],
+};
+function renderProtection(current) {
+  const el = $('protState'), p = S.protection, info = PROTECTION[p?.state];
+  el.hidden = !info;
+  if (!info) return;
+  const D = window.PNUT_DASH, failing = p.state === 'degraded' ? (p.checks || []).filter(c => c.ok !== true).map(c => c.label) : [];
+  const about = !current ? `no current status · last known: ${info[0]}` : failing.length ? `armed, but failing: ${failing.join(' · ')}` : info[2];
+  const open = current && D?.role === 'admin' && p.state !== 'active';
+  const html = `<span>Protection</span><span class="pstate ${current ? info[1] : ''}">${current ? info[0] : 'Unknown'}</span><span class="muted">${esc(about)}</span>${open ? `<a href="/admin#protection">${p.state === 'degraded' ? 'Review checks' : 'Open checklist'}</a>` : ''}`;
+  if (el._html !== html) el.innerHTML = el._html = html;
+}
+
+// Hybrid reports carry only an aggregate. A missing aggregate on an older
+// paired report is explicitly null, never evidence that zero clients logged in.
+function nutClientText(nut) {
+  const n = Object.hasOwn(nut, 'client_count') ? nut.client_count :
+    nut.clients && typeof nut.clients === 'object' ? Object.values(nut.clients).flat().length : null;
+  return Number.isSafeInteger(n) && n >= 0 ? n + (n === 1 ? ' client' : ' clients') : 'client count unknown';
+}
 function render() {
   if (!S) return;
+  renderLocalAdmin();
   applyFitted();
   if (cellView.status !== cellStatusKey()) renderCells();
   const site = S.site || {}, bat = S.battery, pw = S.power, L = { ...S.links, rs485: S.links.rs485 || {} }, g = S.grid, bleOnly = noRs();
@@ -730,6 +964,8 @@ function render() {
     $('stateBadge').closest('.state').before(ident);
   }
   ident.innerHTML = `<b style="font-size:15px">${esc(S.unit?.name || S.unit?.model || '')}</b>${codeOf(S.unit) ? `<span class="utag" title="Short code">${esc(codeOf(S.unit))}</span>` : ''}`;
+
+  renderProtection(!stale && !statusFailed);
 
   // status
   const badge = $('stateBadge');
@@ -779,8 +1015,8 @@ function render() {
     ['Grid in', fmt(pw.in_w) + '\u00a0W', g.present ? (pw.in_w ? 'Charging and/or passthrough' : 'Grid present, not drawing') : g.present === false ? 'No grid' : 'Grid unknown'],
     skipTile() || (PL && PL.to_first_h != null
       ? [`${practice ? 'Practice: until' : 'Until'} ${esc(PL.groups[0]?.label || 'shutdown').toLowerCase()} shutdown`, PL.to_first_wh <= 0 ? 'now' : (PL.to_first_h >= 1 ? fmt(PL.to_first_h, 1) + '\u00a0h' : fmt(PL.to_first_h * 60) + '\u00a0min'),
-         `${fmt(Math.max(0, PL.to_first_wh))}\u00a0Wh at ${S.mode === 'on_battery' ? 'the current load' : monitorOnly() && thr.full_load_w == null ? 'full load' : `about ${fmt(thr.full_load_w)}\u00a0W`}${practice ? ' · nothing is shut down' : monitorOnly() && thr.network_hold_h == null ? '' : ` · then ${fmt(thr.network_hold_h)}\u00a0h of network to the AC cut`}`]
-      : practice ? ['Practice shutdown', '–', PL ? 'Waiting for a charge reading' : 'Practice sizing not set · nothing is shut down']
+         `${fmt(Math.max(0, PL.to_first_wh))}\u00a0Wh at ${S.mode === 'on_battery' ? 'the current load' : thr.full_load_w == null ? 'full load' : `about ${fmt(thr.full_load_w)}\u00a0W`}${practice ? ' · nothing is shut down' : thr.network_hold_h == null ? '' : ` · then ${fmt(thr.network_hold_h)}\u00a0h of network to the AC cut`}`]
+      : practice ? ['Practice shutdown', '–', PL?.groups?.length ? 'Waiting for a charge reading' : 'Practice sizing not set · nothing is shut down']
       : ['Until shutdown threshold', '–', PL ? 'Waiting for a full charge (charge estimate)' : 'Thresholds not set']),
     ['Reported SoC', fmt(bat.soc_ble) + '\u00a0%', `Pecron’s figure, not used for shutdown${host ? ' · host ' + host.soc + '\u00a0%' : ''}`],
   ];
@@ -830,14 +1066,14 @@ function render() {
     ['RS485', bleOnly ? 'not installed' : `${L.rs485.ok ? '✓' : '✕'} ${ago(L.rs485.age_s)} · ${fmt(L.rs485.replies)} replies`],
     ['Bluetooth', `${L.ble.ok ? '✓' : '✕'} ${ago(L.ble.age_s)} · session ${L.ble.session_s ? dur(L.ble.session_s) : '–'}`],
     ['NUT server', L.nut && L.nut.enabled
-      ? `✓ port ${L.nut.port} · ${Object.values(L.nut.clients || {}).flat().length} client${Object.values(L.nut.clients || {}).flat().length === 1 ? '' : 's'}`
+      ? `✓ port ${L.nut.port} · ${nutClientText(L.nut)}`
         + (S.shutdown ? ` · ${S.shutdown.armed.nut ? 'armed' : 'not armed (logs only)'}` : '')
       : 'not set up yet'],
     ...(nutIds(S).length ? [['NUT IDs', nutIds(S).map(id => `<code class="nutid" style="display:block">${esc(id)}</code>`).join('')]] : []),
-    ...(S.shutdown ? [['AC control', S.shutdown.armed.ac ? 'armed' : monitorOnly() ? 'monitoring only' : 'not armed (logs only)']] : []),
-    ['Pi', `${piTemp} · ${piFlags}`],
+    ...(S.shutdown ? [['AC control', S.shutdown.armed.ac ? 'armed' : S.protection ? 'not armed' : monitorOnly() ? 'monitoring only' : 'not armed (logs only)']] : []),
   ]);
   renderPiUps(unreachable);
+  renderPi();
   levelize(EVENTS);
   const selR = lvGet('recent'), shown = EVENTS.filter(e => selR.includes(e._lv));
   $('recentChips').innerHTML = lvChips('recent');
@@ -868,9 +1104,11 @@ function render() {
     .map(([l, v, s]) => `<div class="card tile${bleOld && l.endsWith(' now') ? ' old' : ''}"><div class="label">${l}</div><div class="val">${v}</div><div class="sub">${s}</div></div>`).join('');
   $('acAge').classList.toggle('ble-only', !bleOld);   // a unit with RS485 shows the age only when these readings are old
   $('acAge').textContent = bleOld ? oldSub : `read ${ago(L.ble.age_s)}`;
+  // Hybrid reports omit raw Bluetooth fields. Zero is an explicit disabled timer.
+  const autoOff = S.ble_fields?.noastime_io;
   $('acDetail').innerHTML = kv([['AC output', `${fmt(pw.load_w)}\u00a0W · ${fmt(pw.ac_v)}\u00a0V · ${fmt(pw.ac_hz)}\u00a0Hz · PF ${fmt(pw.ac_pf, 2)}`], ['Grid input', `${fmt(pw.in_w)}\u00a0W`],
     ['Total output', `${fmt(pw.out_w)}\u00a0W`], ['UPS mode', g.ups_mode ? 'On (passthrough)' : 'Off'], ['Device status', fmt(g.device_status)],
-    ['AC switch', acBad ? '<b>⚠ Conflict</b><br>Reads off, output detected' : sw.ac == null ? '–' : sw.ac ? 'On' : 'Off'], ['DC switch', dcBad ? '<b>⚠ Conflict</b><br>Reads off, DC power drawn' : sw.dc == null ? '–' : sw.dc ? 'On' : 'Off'], ['Auto-off timer', S.ble_fields.noastime_io === 0 ? 'Disabled (0)' : fmt(S.ble_fields.noastime_io)],
+    ['AC switch', acBad ? '<b>⚠ Conflict</b><br>Reads off, output detected' : sw.ac == null ? '–' : sw.ac ? 'On' : 'Off'], ['DC switch', dcBad ? '<b>⚠ Conflict</b><br>Reads off, DC power drawn' : sw.dc == null ? '–' : sw.dc ? 'On' : 'Off'], ['Auto-off timer', autoOff === 0 ? 'Disabled (0)' : fmt(autoOff)],
     ['Unit’s own estimate', `${fmt(pw.remain_min)}\u00a0min`], ['Inverter temp', `${fmt(S.temps.inverter)}\u00a0°C`],
     ...(bleOnly ? [['Battery temp', `${fmt(S.temps.battery)}\u00a0°C`]] : [])]);
   const flagCell = e => !D ? '' : `<td><label class="toggle"><input type="checkbox" data-ev="${e.id}" ${e.manual ? 'checked' : ''} ${D.canFlag ? '' : 'disabled'}> ${e.manual ? 'manual · ' + esc(e.manual_by || '') : ''}</label></td>`;
@@ -899,7 +1137,7 @@ function render() {
   $('raw').textContent = (S.packs || []).map(p => `${p.name.padEnd(5)} ${p.raw}`).join('\n') || 'No frames yet';
   $('unknowns').innerHTML = kv(packs.flatMap(p => [[`${p.name} current bytes`, `<code>${p.cur_raw}</code>`], [`${p.name}\u00a0bytes 41-49`, `<code>${p.tail}</code>`]]));
   $('bleAge').textContent = `last read ${ago(L.ble.age_s)}`;
-  $('bleFields').textContent = JSON.stringify(S.ble_fields, null, 1);
+  $('bleFields').textContent = S.ble_fields == null ? '–' : JSON.stringify(S.ble_fields, null, 1);
   window.batteryHistory?.refresh();
 }
 
@@ -1149,6 +1387,8 @@ function renderHistory() {
     historySeries(rows, 'inv_t', 'Inverter', orange)];
   if (noRs()) temps.shift();
   chart('chC', temps, '°C', 1, full ? {lo:0, hiMin:60, minStep:1} : fitScale(temps, 20, 1));
+  piTrends($('chPi'), rows, options, full);
+  renderPi();
   const samples = HIST.reduce((sum,r) => sum + (r.minutes || 1), 0);
   const sampled = minutes > 1 && !(HIST[0]?.step > 1);
   $('histNote').textContent = !samples ? '' : sampled
@@ -1270,22 +1510,43 @@ function renderSpread() {
 async function get(p) { const r = await fetch(API + p, { cache: 'no-store' }); if (!r.ok) throw new Error(r.status); return r.headers.get('content-type')?.includes('json') ? r.json() : r; }
 let statusFailed = false;
 function noStatus() {
+  renderLocalAdmin();
+  renderPi();   // its last readings are no longer current
   if (!S && starting()) { initBadge(); $('stateText').textContent = INIT_TEXT; return; }
   const b = $('stateBadge'); b.textContent = '✕ NODE UNREACHABLE'; b.style.background = 'var(--critical)'; b.style.color = '#fff';
-  if (!S) $('stateText').textContent = '';
+  $('stateText').textContent = 'No current status. Retrying…';
+}
+function renderStatus() {
+  // Refreshes from events, theme changes and setup must respect the last poll.
+  if (statusFailed) { noStatus(); return; }
+  try { render(); } catch (e) {
+    // Receiving status and displaying it are separate failure modes.
+    if (S?.dash?.reachable === false) { noStatus(); return; }
+    const b = $('stateBadge');
+    b.textContent = '✕ PAGE ERROR'; b.style.background = 'var(--critical)'; b.style.color = '#fff';
+    $('stateText').textContent = 'Status received, but the page could not display all readings. Retrying…';
+  }
 }
 async function pollStatus() {
   const none = !S;
-  try { S = await get('/status'); statusFailed = false; render(); } catch (e) { statusFailed = true; noStatus(); return; }
+  try {
+    const next = await get('/status');
+    // A successful HTTP response can still be an HTML sign-in page or invalid JSON.
+    if (!next || typeof next !== 'object' || Array.isArray(next) || next instanceof Response || !next.links || !next.grid)
+      throw new Error('Invalid status');
+    S = next;
+    statusFailed = false;
+  } catch (e) { statusFailed = true; noStatus(); return; }
+  renderStatus();
   if (none && histSeq) { pollHistory(); pollEvents(); pollEpaper(); }   // asked too early the first time: don't wait for the next round
 }
 window.addEventListener('pnut-initializing', () => {
-  if (statusFailed) noStatus(); else render();
+  renderStatus();
   // History and top-ups may have failed under the old flag: ask again, so their placeholders match the new one.
   // pollHistory drops late answers and keeps a history that did load.
   if (!S && histSeq) pollHistory();
 });
-async function pollEvents() { try { EVENTS = await get('/events?limit=300'); render(); renderSpread(); } catch (e) { } }
+async function pollEvents() { try { EVENTS = await get('/events?limit=300'); renderStatus(); renderSpread(); } catch (e) { } }
 let histSeq = 0, histHours = null, histFailed = false;
 function historyStep(hours) { return hours > 48 ? Math.round(hours / 24) : 1; }
 
@@ -1307,7 +1568,7 @@ async function pollHistory() {
   try {
     const step = historyStep(hours);
     const packFields = noRs() ? 'soc_ble,n' : 'est_pct,cells,cell_min,n,' + (S?.packs || []).map(p => encodeURIComponent(p.name) + '.t').join(',');
-    const hist = await get(`/history?hours=${hours}&step=${step}&rollup=1&fields=batt_v,load_w,in_w,inv_t,grid,${packFields}`);
+    const hist = await get(`/history?hours=${hours}&step=${step}&rollup=1&fields=batt_v,load_w,in_w,inv_t,grid,pi_cpu_pct,pi_ram_pct,pi_temp_c,${packFields}`);
     if (seq !== histSeq) return;
     if (!Array.isArray(hist)) throw Error("Invalid history");
     HIST = hist;
@@ -1364,7 +1625,7 @@ $('tabs').onclick = e => {
   tab = b.dataset.t;
   document.querySelectorAll('.tab').forEach(s => s.classList.toggle('on', s.id === 't-' + tab));
   document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
-  render(); renderHistory(); pollEpaper();
+  renderStatus(); renderHistory(); pollEpaper();
   window.batteryHistory?.show();
 };
 scaleControl($('histScale'), renderHistory);
@@ -1397,9 +1658,9 @@ $('cellScale').onclick = e => {
   renderCells();
 };
 const modes = ['system', 'dark', 'light']; let mode = modes.indexOf(localStorage.getItem('theme') || 'system');
-function applyTheme() { const m = modes[mode]; if (m === 'system') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = m; $('themeBtn').textContent = 'Theme: ' + m; localStorage.setItem('theme', m); render(); renderHistory(); }
+function applyTheme() { const m = modes[mode]; if (m === 'system') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = m; $('themeBtn').textContent = 'Theme: ' + m; localStorage.setItem('theme', m); renderStatus(); renderHistory(); }
 $('themeBtn').onclick = () => { mode = (mode + 1) % 3; applyTheme(); };
-matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { render(); renderHistory(); });
+matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { renderStatus(); renderHistory(); });
 applyTheme();
 
 pollStatus().then(() => { pollHistory(); pollEvents(); pollEpaper(); });

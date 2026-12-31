@@ -343,6 +343,24 @@ dialog { max-width: min(440px, calc(100vw - 24px)); max-height: calc(100dvh - 24
   .histctl .ranges button { padding-inline: 4px; }
 }
 
+/* Pi card on the Overview: status badge, then CPU, RAM and temperature, each beside its own graph on one time axis.
+   The 46px row height matches PITCH in piTrends (app.js). */
+#piUseCard > h3 { justify-content: flex-start; gap: 4px 12px; margin-bottom: 10px; }
+.pi-up, .pi-health, .pi-more { font-size: 12px; line-height: 16px; font-weight: 400; text-transform: none; letter-spacing: 0; }
+.pi-up b { color: var(--ink); font-weight: 600; }
+.pi-health { display: inline-flex; align-items: flex-start; gap: 6px; min-width: 0; margin-left: auto; padding: 2px 9px 2px 7px; border-radius: 10px; font-weight: 600; color: var(--ink);
+  border: 1px solid var(--c); border-color: color-mix(in srgb, var(--c) 55%, transparent); background: color-mix(in srgb, var(--c) 14%, transparent); }
+.pi-health svg { flex: none; width: 16px; height: 16px; }
+.pi-more { flex: 1 1 100%; text-align: right; }
+.pi-health:empty, .pi-more:empty { display: none; }
+.pi-rows { display: grid; grid-template-columns: 136px minmax(0, 1fr); column-gap: 6px; }
+.pi-now { font-size: 12px; line-height: 16px; color: var(--ink-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pi-now > div:not(:last-child) { height: 46px; font-size: 13px; line-height: 20px; }
+.pi-now b { font-size: 16px; color: var(--ink); }
+.pi-now small { display: block; font-size: 12px; line-height: 16px; }
+.pi-none { font-size: 12px; stroke: var(--surface); stroke-width: 4px; paint-order: stroke; }
+@media (max-width: 760px) { .pi-rows { grid-template-columns: 118px minmax(0, 1fr); } }
+
 /* Battery history tab (battery.js), and its links and coverage strip on the other tabs */
 .linkbtn { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
 .linkbtn:focus-visible, .bh :is(button, select, .csv):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -465,6 +483,25 @@ body:not(.no-rs485) .ble-only, .no-rs485 .rs-only, .no-epaper #epCard { display:
 #dcCard .ro { margin-top: 6px; }
 nav { flex-wrap: wrap; }
 
+/* Links card: the Pi's own Admin page, from the central dashboard only (renderLocalAdmin in app.js) */
+.ladm { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: center; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--grid); }
+.ladm[hidden], .ladm [hidden] { display: none; }
+.ladm > span { color: var(--ink-2); }
+.ladm a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
+.ladm a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+.ladm small { grid-column: 1 / -1; font-size: 12px; color: var(--ink-2); }
+@media (pointer: coarse) { .ladm a:not([hidden]) { display: inline-flex; align-items: center; min-height: 44px; white-space: pre; } }
+
+/* Protection state: its own line and chip, apart from the monitoring badge (renderProtection in app.js, Admin) */
+.pstate { display: inline-block; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--axis); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.pstate.info { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.pstate.good { border-color: var(--good); background: color-mix(in srgb, var(--good) 16%, transparent); }
+.pstate.warn { border-color: var(--warning); background: color-mix(in srgb, var(--warning) 18%, transparent); }
+.pstate.bad { border-color: var(--critical); background: var(--critical); color: #fff; }
+.protline { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 8px; font-size: 13px; max-width: 72ch; }
+.protline[hidden] { display: none; }
+.protline a { color: var(--accent); }
+
 /* Pi UPS (renderPiUps in app.js): hidden until the node reports one */
 #piUpsCard .linkbtn { text-transform: none; letter-spacing: 0; font-weight: 400; }
 #piUpsMini .kv { margin-top: 8px; }
@@ -474,3 +511,197 @@ nav { flex-wrap: wrap; }
 .piu-cells { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
 .piu-cells div { background: var(--surface-2); border-radius: 8px; padding: 8px 12px; color: var(--ink-2); font-size: 12px; }
 .piu-cells b { display: block; color: var(--ink); font-size: 18px; font-variant-numeric: tabular-nums; }
+
+/* All units Overview: one full-width band per unit (design approved 2026-12-30). Markup: card() and comparison() in
+   units.js. --u is the unit's color and only says which unit; state always has an icon and words.
+   --h keeps each graph's space free while it is empty; it matches the heights drawChart() uses. */
+#allUnits { --h: 170; }
+#allUnits .statusbar { justify-content: space-between; gap: 10px 28px; padding: 10px 16px; }
+#allUnits .statusbar > :first-child { flex: 1 1 420px; min-width: 0; }
+#allUnits .state { flex-wrap: wrap; gap: 4px 10px; font-size: 20px; line-height: 1.25; }
+#allUnits .auTotals { display: flex; gap: 28px; font-size: 12px; color: var(--ink-2); }
+#allUnits .auTotals b { display: block; font-size: 18px; line-height: 1.25; color: var(--ink); white-space: nowrap; font-variant-numeric: tabular-nums; }
+#allUnits .auTotals small { font-size: 12px; }
+#auCards { grid-template-columns: minmax(0, 1fr); gap: 14px; margin-bottom: 14px; }
+#allUnits .uband { --u: var(--series-1); min-width: 0; background: var(--surface); border: 1px solid var(--border); border-left: 6px solid var(--u); border-radius: 10px; }
+#allUnits :is(.uband, .ub-side) .utag { font: 700 12px/18px ui-monospace, Consolas, monospace; padding: 0 6px; border: 0; background: var(--u); color: #0b0b0b; letter-spacing: 0; white-space: nowrap; }
+#allUnits .uhead { gap: 4px 12px; padding: 10px 16px; background: var(--surface); border-bottom: 1px solid var(--grid); border-radius: 0 9px 0 0; }
+#allUnits .uhead .utag { font-size: 15px; line-height: 24px; padding: 0 9px; }
+#allUnits .uhead > b { font-size: 19px; line-height: 1.25; overflow-wrap: anywhere; }
+#allUnits .u-warn { background: var(--warning); color: #0b0b0b; }
+#allUnits .u-bad { background: var(--critical); color: #fff; }
+#allUnits .ub-say { min-width: 0; font-size: 13.5px; color: var(--ink-2); }
+#allUnits .ub-say b { font-size: inherit; }
+#allUnits .ub-alert { padding: 3px 10px; border-left: 4px solid var(--c); border-radius: 4px; background: var(--surface-2); color: var(--ink); }
+#allUnits .ub-right { display: flex; gap: 14px; margin-left: auto; font-size: 13px; color: var(--ink-2); white-space: nowrap; }
+#allUnits .ub-open { color: var(--accent); }
+#allUnits .ub-none { padding: 14px 16px; color: var(--ink-2); overflow-wrap: anywhere; }
+#allUnits .ub-body { display: grid; grid-template-columns: minmax(0, 400fr) minmax(0, 830fr) minmax(0, 540fr); }
+#allUnits .ub-body > * { min-width: 0; padding: 12px 16px; }
+#allUnits .ub-body > * + * { border-left: 1px solid var(--grid); }
+#allUnits .uband h3 { display: flex; flex-wrap: wrap; justify-content: flex-start; align-items: center; gap: 2px 10px; min-height: 22px; margin: 0 0 6px; font-size: 13px; line-height: 20px; font-weight: 600; color: var(--ink-2); text-transform: uppercase; letter-spacing: .04em; }
+#allUnits .uband h3 small { margin-left: auto; font-size: 12px; font-weight: 400; text-transform: none; letter-spacing: 0; white-space: nowrap; }
+#allUnits .ub-nb { white-space: nowrap; }
+#allUnits .ub-l, #allUnits .ub-s { font-size: 12px; color: var(--ink-2); }
+#allUnits .ub-v { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* numbers */
+#allUnits .ub-clash { margin-bottom: 10px; padding: 6px 10px; border-left: 4px solid var(--warning); border-radius: 4px; background: var(--surface-2); font-size: 13px; }
+#allUnits .ub-big { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; }
+#allUnits .ub-big span { font-size: 14px; color: var(--ink-2); white-space: nowrap; }
+#allUnits .ub-big .ub-v { font-size: 38px; line-height: 1.1; font-weight: 700; color: var(--ink); }
+#allUnits .ub-res { position: relative; height: 10px; margin: 20px 0 6px; border-radius: 5px; background: var(--grid); }
+#allUnits .ub-res i { position: absolute; inset: 0 auto 0 0; border-radius: 5px; background: var(--u); }
+#allUnits .ub-res em { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--ink); box-shadow: 0 0 0 1px var(--surface); }
+#allUnits .ub-res em::before { content: attr(data-k); position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); font: 600 11px/13px system-ui, "Segoe UI", sans-serif; color: var(--ink-2); }
+#allUnits .ub-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 14px; margin: 14px 0 6px; padding-top: 12px; border-top: 1px solid var(--grid); }
+#allUnits .ub-kpis > * { display: grid; grid-row: span 3; grid-template-rows: subgrid; min-width: 0; }   /* names, values and notes share rows, so a wrapped line never shifts a value */
+#allUnits .ub-kpis .ub-v { font-size: clamp(17px, 1.05vw, 20px); line-height: 1.3; font-weight: 700; }
+#allUnits .ub-kpis .ub-s { min-height: 1.4em; padding-bottom: 10px; overflow-wrap: anywhere; }
+#allUnits .ub-modes { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 5px 10px; margin-bottom: 7px; font-size: 13px; }
+#allUnits .ub-modes small { font-size: 12px; color: var(--ink-2); }
+#allUnits .ub-modes .pstate { min-width: 84px; text-align: center; }
+#allUnits .ub-ready { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; font-size: 13px; font-variant-numeric: tabular-nums; }
+#allUnits .ub-ready > * { padding: 5px 0; border-top: 1px solid var(--grid); }
+#allUnits .ub-k { font-weight: 700; color: var(--ink-2); }
+#allUnits .ub-when { padding-left: 10px; text-align: right; }
+
+/* graphs */
+#allUnits .chart { overflow-x: clip; min-width: 0; min-height: calc(var(--h) * 1px); font-size: 12px; color: var(--ink-2); }
+#allUnits .chart > .muted { height: calc(var(--h) * 1px) !important; font-size: 12px; }   /* the "no readings" text fills the graph's own space */
+#allUnits .uband .tip { width: max-content; max-width: 100%; white-space: normal; font-variant-numeric: tabular-nums; }
+/* Titles may wrap to any number of lines. The graphs are equally tall, so lining up their bottoms keeps each pair level. */
+#allUnits .ub-plots { align-items: end; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 24px; align-content: space-between; }
+#allUnits .ub-plots > *, #allUnits .auPlots > * { min-width: 0; }
+#allUnits .ub-ph { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; font-size: 13px; line-height: 22px; font-variant-numeric: tabular-nums; }
+#allUnits .ub-ph b { font-size: 16px; }
+#allUnits .ub-t { font-weight: 600; }
+#allUnits .ub-rng { margin-left: auto; font-size: 12px; color: var(--ink-2); }
+#allUnits .ub-key { display: inline-block; width: 16px; height: 3px; margin-right: 5px; border-radius: 2px; vertical-align: 3px; }
+#allUnits .auPlots { --h: 144; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px 24px; }
+#allUnits .auPlots strong { display: block; font-size: 13px; line-height: 22px; font-weight: 600; }
+
+/* packs, cells and the Pi */
+#allUnits .ub-c3 { display: grid; gap: 16px; align-content: space-between; }
+#allUnits .ub-c3 > * { min-width: 0; }
+#allUnits .ub-packs { font-size: 13px; }
+#allUnits .ub-packs :is(th, td) { padding: 4px 6px; white-space: nowrap; }
+#allUnits .ub-packs th { padding-top: 0; }
+#allUnits .ub-packs td:first-child { min-width: 46px; max-width: 76px; }
+#allUnits .ub-packs td:first-child b { white-space: normal; overflow-wrap: anywhere; }   /* a pack's own name can be long; HOST and EB 0 stay on one line */
+#allUnits .ub-packs tbody tr:last-child td { border-bottom: 0; }
+#allUnits :is(.ub-packs, .ub-side) :is(th, td):first-child { padding-left: 0; }
+#allUnits :is(.ub-packs, .ub-side) :is(th, td):last-child { padding-right: 0; }
+#allUnits .ub-packs td:nth-child(2) { width: 27%; }
+#allUnits .ub-pc { display: inline-block; width: 40px; }
+#allUnits .ub-bar { display: inline-block; position: relative; width: calc(100% - 44px); height: 8px; border-radius: 4px; background: var(--grid); overflow: hidden; vertical-align: 1px; }
+#allUnits .ub-bar i { position: absolute; inset: 0 auto 0 0; background: var(--u); }
+#allUnits .ub-cellnote { margin-top: 8px; }
+/* A cell is never narrower than its number. When 16 of them don't fit, only this grid scrolls and the pack names stay put. */
+#allUnits .ub-cells { display: grid; overflow-x: auto; overscroll-behavior-x: contain; grid-template-columns: fit-content(90px) repeat(var(--n, 16), minmax(max-content, 1fr)); gap: 2px; margin-top: 4px; font-size: 11.5px; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; }
+#allUnits .ub-cells b { position: sticky; left: 0; z-index: 1; padding-right: 4px; background: var(--surface); text-align: left; white-space: normal; overflow-wrap: anywhere; font-size: 12px; }
+#allUnits .ub-cells span { padding: 0 1px; border-radius: 3px; background: var(--surface-2); }
+#allUnits .ub-cells b:first-child { min-width: 52px; }
+#allUnits .ub-cells:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#allUnits .ub-cells .ub-n { background: none; color: var(--ink-2); font-size: 10.5px; line-height: 13px; }
+#allUnits .ub-cells .ub-lo { background: var(--u); color: #0b0b0b; font-weight: 700; }
+#allUnits .ub-cells .ub-hi { background: var(--warning); color: #0b0b0b; font-weight: 700; }
+#allUnits .ub-cells .ub-dim { color: var(--ink-2); }
+#allUnits .ub-pi { --h: 46; display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: 4px; }
+#allUnits .ub-pi > :last-child { --h: 62; }
+#allUnits .ub-now { font-size: 13px; line-height: 22px; color: var(--ink-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+#allUnits .ub-now b { font-size: 18px; color: var(--ink); }
+#allUnits .ub-now small { display: block; font-size: 12px; line-height: 15px; }
+#allUnits .ub-health { display: inline-flex; align-items: center; gap: 5px; min-width: 0; padding: 0 8px 0 5px; border: 1px solid var(--c); border-radius: 10px; background: color-mix(in srgb, var(--c) 16%, transparent); font-size: 12px; font-weight: 600; color: var(--ink); text-transform: none; letter-spacing: 0; }
+#allUnits .ub-health svg { flex: none; width: 14px; height: 14px; }
+
+/* links, and readings that aren't current */
+#allUnits .ub-links { display: flex; flex-wrap: wrap; gap: 4px 26px; padding: 9px 16px; border-top: 1px solid var(--grid); font-size: 13px; }
+#allUnits .ub-links i { margin-right: 4px; font-style: normal; font-weight: 700; }
+#allUnits .ub-links .ub-bad { font-weight: 600; }
+#allUnits .ub-iok { color: var(--good-text); }
+#allUnits .ub-ibad { color: var(--critical); }
+#allUnits .ub-ioff { color: var(--ink-2); }
+#allUnits .ub-old :is(.ub-v, td, span), #allUnits .ub-old.ub-old, #allUnits .ub-old td b { color: var(--ink-2); }
+#allUnits .ub-old :is(.ub-res, .ub-bar) i { background: var(--axis); }
+
+/* compare: side by side, and recent events */
+#allUnits .auBottom { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 14px; }
+#allUnits .auBottom > * { min-width: 0; }
+#allUnits .ub-side { font-size: 13px; }
+#allUnits .ub-side :is(th, td) { padding: 4px 6px; }
+#allUnits .ub-side :is(th, td):not(:first-child) { text-align: right; }
+#allUnits .ub-side thead small { display: block; margin-top: 2px; font-size: 12px; overflow-wrap: anywhere; }
+#allUnits .ub-side tbody th { font-size: 13px; font-weight: 400; }
+#allUnits .ub-side tbody tr:last-child > * { border-bottom: 0; }
+#allUnits .ub-was { display: block; font-size: 11px; line-height: 13px; }
+
+@media (max-width: 1560px) {   /* laptop: numbers beside the graphs, packs beside the Pi */
+  #allUnits .ub-body { grid-template-columns: minmax(0, 380px) minmax(0, 1fr); }
+  #allUnits .ub-body > .ub-c3 { grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 32px; border-left: 0; border-top: 1px solid var(--grid); }
+  #allUnits .auPlots { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  #allUnits .auPlots > * { grid-column: span 2; }
+  #allUnits .auPlots > :nth-child(n+4) { grid-column: span 3; }
+}
+@media (max-width: 1000px) {   /* tablet: one column, graphs stay in pairs, and the unit's name stays in view */
+  #allUnits .ub-body, #allUnits .auBottom { grid-template-columns: minmax(0, 1fr); }
+  #allUnits .ub-body > * + * { border-left: 0; border-top: 1px solid var(--grid); }
+  #allUnits .ub-body > .ub-c3 { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  #allUnits .uhead { position: sticky; top: 0; z-index: 6; }
+  #allUnits .ub-kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  #allUnits .auPlots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #allUnits .auPlots > :nth-child(n) { grid-column: auto; }
+  #allUnits .auPlots > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+@media (max-width: 760px) {
+  #allUnits .statusbar > :first-child { flex-basis: 100%; }
+  #allUnits .auTotals { width: 100%; justify-content: space-between; gap: 12px; }
+  #allUnits .ub-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #allUnits .ub-right { flex-wrap: wrap; gap: 0 14px; width: 100%; margin: 0; justify-content: space-between; }
+}
+@media (max-width: 560px) {
+  #allUnits .state { font-size: 18px; }
+  #allUnits .ub-plots, #allUnits .auPlots { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  #allUnits .ub-body > * { padding: 12px; }
+  #allUnits .uhead { gap: 4px 9px; padding: 9px 12px; }
+  #allUnits .uhead > b { font-size: 17px; }
+  #allUnits .ub-model { display: none; }
+  #allUnits .ub-say { flex: 1 1 100%; }
+  #allUnits .ub-links { gap: 4px 18px; padding: 9px 12px; }
+  #allUnits .ub-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* the pack table becomes one block per pack, so nothing is dropped */
+  #allUnits .ub-packs thead { display: none; }
+  #allUnits .ub-packs, #allUnits .ub-packs tbody { display: block; }
+  #allUnits .ub-packs tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 10px; padding: 9px 0; border-top: 1px solid var(--grid); }
+  #allUnits .ub-packs td { padding: 0; border: 0; text-align: left; }
+  #allUnits .ub-packs td::before { content: attr(data-l); display: block; font-size: 12px; font-weight: 400; color: var(--ink-2); }
+  #allUnits .ub-packs td:first-child { align-self: center; min-width: 0; max-width: none; font-size: 16px; }
+  #allUnits .ub-packs td:nth-child(2) { grid-column: span 2; width: auto; }
+  #allUnits .ub-cells { grid-template-columns: fit-content(90px) repeat(var(--n, 16), minmax(max-content, 1fr)); gap: 1px; font-size: 11px; }
+  #allUnits .ub-cells b:first-child { min-width: 40px; }
+  #allUnits .ub-side { font-size: 12.5px; }
+}
+@media (pointer: coarse) { #allUnits .ub-open { display: inline-flex; align-items: center; min-height: 44px; } #allUnits .ub-right { align-items: center; } }
+
+/* One unit's Overview banner: the six stages keep the same place and size whatever the text beside them says, so
+   switching between units doesn't move them. The child selectors leave the All units status line alone. */
+#t-overview > .row > .statusbar { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: start; gap: 12px 20px; }
+#t-overview > .row > .statusbar .steps { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); min-width: 0; }
+#t-overview > .row > .statusbar .step { min-height: 112px; overflow-wrap: anywhere; }
+#t-overview > .row > .statusbar .state { flex-wrap: wrap; gap: 4px 10px; }
+#t-overview > .row > .statusbar .protline { gap: 3px 8px; max-width: none; }
+#t-overview > .row > .statusbar .protline .pstate { min-width: 148px; text-align: center; }
+#t-overview > .row > .statusbar .protline .muted { order: 1; flex: 1 1 100%; min-height: 1.4em; }   /* the explanation gets its own full line under the chip and link */
+@media (max-width: 1180px) { #t-overview > .row > .statusbar { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 900px) {
+  #t-overview > .row > .statusbar .steps { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #t-overview > .row > .statusbar .step { min-height: 78px; }
+}
+@media (max-width: 560px) {
+  #t-overview > .row > .statusbar .step { min-height: 112px; }
+  #lastOut, #t-overview > .row > .statusbar .protline .muted { min-height: 2.8em; }
+}
+@media (max-width: 400px) {
+  #t-overview > .row > .statusbar .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #t-overview > .row > .statusbar .step { min-height: 92px; }
+}

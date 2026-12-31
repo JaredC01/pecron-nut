@@ -46,6 +46,12 @@ def decode_reply(f, names):
             soc=d[40],
             tail=d[41:].hex(" "),
         )
+        if f[1] == 3:
+            # Page 03 only. These payload offsets exclude the three framing bytes.
+            # Keep the existing direction at offset 37 independent of the candidate flag.
+            rec.update(bms_wh=int.from_bytes(d[42:44], "big"),
+                       charging_flag=d[41] if d[41] in (0, 1) else None,
+                       counter=int.from_bytes(d[48:50], "big"))
     rec["bad"] = check_reply(rec) if len(d) == 50 else "not a 50-byte pack reply"
     return rec
 
@@ -237,7 +243,12 @@ class BLEReader(threading.Thread):
             return
         try:
             # Also covers requests queued between safety ticks or by a manual job.
-            if self.cfg.get("monitor_only") or not sample or ble_switches.confirmed(sample) is None:
+            if self.cfg.get("monitor_only"):
+                # Only the local safety controller can supply a write target.
+                # Never use imported TSL, a read map alone or an unguarded request.
+                authorize = getattr(self, "ac_authority", None)
+                tsl = authorize(self.stats) if authorize and req[3] else None
+            if not tsl or not sample or ble_switches.confirmed(sample) is None:
                 self.stats["refused"] = self.stats.get("refused", 0) + 1
                 self.on_event("ac_write_refused", {"want": req[0], "reason": req[1]})
             else:

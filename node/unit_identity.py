@@ -4,6 +4,11 @@ import json
 import re
 
 
+def valid_monitor_password(value):
+    return (isinstance(value, str) and re.fullmatch(r"[!-~]{16,128}", value) is not None
+            and not set(value).intersection("\"'\\#"))
+
+
 def code(value):
     if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_]{1,16}", value) or value.upper() == "ALL":
         raise ValueError("Use 1–16 letters, digits or underscores for each code. ALL is reserved.")
@@ -94,6 +99,38 @@ def read(cfg, path):
 
 def revision(obj):
     return hashlib.sha256(json.dumps(obj, sort_keys=True).encode()).hexdigest()
+
+
+def reported_wh(value):
+    """A reviewed page-03 energy weight, distinct from a manual Ah rating."""
+    if isinstance(value, str) and re.fullmatch(r"bms:(?:[1-9][0-9]{3}|10000)", value):
+        return int(value[4:])
+
+
+def saved_ratings(unit):
+    charge = unit.get("charge", {})
+    ratings = dict(charge.get("capacity_ah", {}))
+    for addr, wh in charge.get("reported_wh", {}).items():
+        ratings[addr] = f"bms:{wh}"
+    return ratings
+
+
+def pack_settings(ratings):
+    """Local setup uses fixed bus addresses as counter keys, independent of display labels."""
+    if (not isinstance(ratings, dict) or "FF" not in ratings or
+            any(not isinstance(k, str) or not re.fullmatch(r"FF|0[0-5]", k)
+                or not (type(v) is int and v in (60, 75) or reported_wh(v))
+                for k, v in ratings.items())):
+        raise ValueError("Check the HOST and each expansion pack rating.")
+    detected = {k: reported_wh(v) for k, v in ratings.items() if isinstance(v, str)}
+    # Use the same nominal voltage as the manual 75/60 Ah options. This is
+    # an equivalent for the charge counter, not a measured discharge capacity.
+    ah = {k: detected[k] / 51.2 if k in detected else v for k, v in ratings.items()}
+    return dict(capacity_ah=ah, packs=sorted(ah), **({"reported_wh": detected} if detected else {}))
+
+
+def rating_revision(uid, adapter, saved):
+    return revision([uid, adapter["port"], adapter.get("generation"), saved])
 
 
 def propose(cfg, current, body):

@@ -123,8 +123,10 @@ function mustSetup(on) {
   $('why').textContent = byRole() ? 'Your account is an operator or admin on at least one site.'
     : "This dashboard was restored from a backup, and your account had two-factor sign-in before. Your old codes and recovery codes don't work here, so set it up again.";
   $('banner').style.display = on ? '' : 'none'; $('tfaCard').classList.toggle('must', !!on); }
+// Sent here from /admin to set up two-factor sign-in first: go back there afterwards. Only these fixed addresses are used.
+const toAdmin = new URLSearchParams(location.search).get('admin') === '1', SIGN_IN = toAdmin ? '/login?admin=1' : '/login';
 async function loadMe() {
-  const r = await fetch('/api/me'); if (r.status === 401) return location.href = '/login';
+  const r = await fetch('/api/me'); if (r.status === 401) return location.href = SIGN_IN;
   ME = await r.json();
   mustSetup(ME.setup_2fa);
   $('nav').innerHTML = `${esc(ME.username)}${ME.setup_2fa ? '' : ' · <a href="/">Dashboard</a>'}${ME.is_admin && !ME.setup_2fa ? ' · <a href="/admin">Admin</a>' : ''} · <a href="#" id="so">Sign out</a>`;
@@ -231,7 +233,7 @@ function showCodes(codes, head) {
     <div class="btns"><button id="ccopy">Copy</button><button id="cdl">Download .txt</button><button class="primary" id="cdone">I've saved them</button><span id="cmsg" class="muted"></span></div>`;
   $('ccopy').onclick = async () => { try { await navigator.clipboard.writeText(text); $('cmsg').textContent = 'Copied.'; } catch (e) { $('cmsg').textContent = 'Copy blocked; select the codes and copy them.'; } };
   $('cdl').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' })); a.download = `pecron-nut-recovery-${ME.username}.txt`; a.click(); URL.revokeObjectURL(a.href); };
-  $('cdone').onclick = async () => { const was = ME.setup_2fa; await loadMe(); if (was && !ME.setup_2fa) location.href = '/'; else loadSess(); };
+  $('cdone').onclick = async () => { const was = ME.setup_2fa; await loadMe(); if (was && !ME.setup_2fa) location.href = toAdmin ? '/admin' : '/'; else loadSess(); };
 }
 
 // ---- password
@@ -241,12 +243,12 @@ $('pwf').onsubmit = async e => {
   const r = await post('/api/me/password', { old: $('op').value, new: $('np').value });
   if (!r.ok) return say('pwMsg', await err(r), false);
   say('pwMsg', 'Password changed. All your sessions were signed out; sign in again with the new password.', true);
-  setTimeout(() => { location.href = '/login'; }, 2500);
+  setTimeout(() => { location.href = SIGN_IN; }, 2500);
 };
 
 // ---- sessions
 async function loadSess() {
-  const r = await fetch('/api/me/sessions'); if (r.status === 401) return location.href = '/login';
+  const r = await fetch('/api/me/sessions'); if (r.status === 401) return location.href = SIGN_IN;
   const list = await r.json();
   $('sess').innerHTML = table(list);
   $('endOthers').disabled = list.filter(x => !x.current).length === 0;

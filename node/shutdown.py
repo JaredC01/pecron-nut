@@ -98,11 +98,11 @@ class Shutdown:
 
     @property
     def armed_nut(self):
-        return self.cfg.get("shutdown", {}).get("armed") is True
+        return getattr(self, "commissioned", False) or self.cfg.get("shutdown", {}).get("armed") is True
 
     @property
     def armed_ac(self):
-        return self.cfg.get("ac_control", {}).get("armed") is True
+        return getattr(self, "commissioned", False) or self.cfg.get("ac_control", {}).get("armed") is True
 
     def groups(self):
         return [g["name"] for g in self.thr.get("groups") or []]
@@ -189,6 +189,8 @@ class Shutdown:
             return "cut without observed OFF"
         if d["restore"] and d["restore"]["armed"] and d["ac_off_reason"] not in ("cut", "outage"):
             return "restore without observed OFF"
+        if not _opt(d.get("intentional_off"), boolish):
+            return "intentional off"
         if not _opt(d.get("cut_sent"), boolish):
             return "cut_sent"
         if "wait_restarts" in d and not count(d["wait_restarts"]):
@@ -329,7 +331,7 @@ class Shutdown:
         c = s["cut"]
         if c and not c.get("done") and ac_on is not False and not self._cut_allowed(c["kind"], grid):
             self._drop("cut", "cut conditions changed")
-        if self.hold:
+        if self.hold or s.get("intentional_off"):
             self.held.clear()
         else:
             battery = grid is False or (grid is None and s["on_battery_since"])
@@ -347,7 +349,7 @@ class Shutdown:
             self._cancel()
             if s["restore"]:
                 self._drop("restore", "AC switch conflicts with output")
-        elif not self.hold:
+        elif not self.hold and not s.get("intentional_off"):
             self._check_writes(now, ac_on, grid)
             if not s["cut"] and not s["restore"] and ac_on is not False:
                 self._decide_cut(now, grid, ac_on)
@@ -473,6 +475,12 @@ class Shutdown:
         if ac_on is False:
             self.off_ticket = None
             self.practice = None
+        if ac_on is False and s.get("intentional_off"):
+            s["ac_off_reason"] = "manual"
+            s["ac_off_t"] = s["ac_off_t"] or now
+            return
+        if ac_on is True and not self.hold:
+            s.pop("intentional_off", None)
         if ac_on is False and s["ac_off_reason"] is None:
             if cut and not cut["tries"]:
                 # Nothing was dispatched before this independent switch-off.
@@ -514,6 +522,12 @@ class Shutdown:
         """A manual power action brought the AC back on: everything told is back up through it, so start fresh."""
         with self.lock:
             self._reset(now, after, armed=True)
+            return self.save()
+
+    def keep_off(self):
+        """Persist operator intent before dispatch, even if the process dies during the write."""
+        with self.lock:
+            self.s["intentional_off"] = True
             return self.save()
 
     def expect_off(self):
@@ -668,7 +682,7 @@ class Shutdown:
 
     def _maybe_restore(self, now, grid, ac_on):
         s = self.s
-        if s["restore"] or not self._grid_steady(grid):
+        if s.get("intentional_off") or s["restore"] or not self._grid_steady(grid):
             return
         min_off = self.cfg.get("ac_control", {}).get("min_off_s", 60)
         if ac_on is False and s["ac_off_reason"] in ("cut", "outage"):

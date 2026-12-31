@@ -15,7 +15,9 @@ node/static/**
 !dashboard/app/channels.py
 !dashboard/app/control.py
 !dashboard/app/db.py
+!dashboard/app/dispatch.py
 !dashboard/app/fleet.py
+!dashboard/app/guest.py
 !dashboard/app/history_backup.py
 !dashboard/app/mailer.py
 !dashboard/app/manage.py
@@ -32,9 +34,11 @@ node/static/**
 !dashboard/app/static/alerts.js
 !dashboard/app/static/favicon.png
 !dashboard/app/static/fleet.js
+!dashboard/app/static/guest.html
 !dashboard/app/static/icon.png
 !dashboard/app/static/login.html
 !dashboard/app/static/notifications.js
+!dashboard/app/static/protection.js
 !dashboard/app/static/qrcode.js
 !dashboard/app/static/sessions.js
 !dashboard/app/static/shell.js

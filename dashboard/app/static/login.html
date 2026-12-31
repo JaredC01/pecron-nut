@@ -34,6 +34,7 @@
 const $ = id => document.getElementById(id);
 const post = (u, b) => fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-PNUT': '1' }, body: JSON.stringify(b) });
 let pending = null;
+const toAdmin = new URLSearchParams(location.search).get('admin') === '1';   // came from /admin
 function step(two) {
   pending = two || null;
   $('step1').style.display = two ? 'none' : ''; $('step2').style.display = two ? '' : 'none'; $('back').style.display = two ? 'block' : 'none';
@@ -50,7 +51,7 @@ $('f').onsubmit = async ev => {
                       : await post('/api/login', { username: $('u').value, password: $('p').value });
     const d = await r.json().catch(() => ({}));
     if (r.ok && d.need_code) { $('p').value = ''; step(d.pending); return; }
-    if (r.ok) { location.href = d.setup_2fa ? '/account' : '/'; return; }
+    if (r.ok) { location.href = d.setup_2fa ? (toAdmin ? '/account?admin=1' : '/account') : toAdmin ? '/admin' : '/'; return; }
     if (d.restart) { $('p').value = ''; step(null); }
     $('e').textContent = d.error || 'Sign-in failed';
     if (pending) { $('c').value = ''; $('c').focus(); }

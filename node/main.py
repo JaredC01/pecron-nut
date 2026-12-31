@@ -18,6 +18,7 @@ import yaml
 
 import acjob
 import standalone_admin
+import protection
 import nutd
 import unit_identity
 import units as unitcfg
@@ -150,9 +151,11 @@ def start_nut(units, cfg, availability, stop):
     tries = 0
     while not stop.is_set():
         try:
-            availability.server = nutd.serve(nut_provider(units), cfg, cfg["data_dir"], units[0].state.on_event)
-            for u in units:
-                u.state.nut = availability.server
+            # Publish a replacement listener with the latest saved credentials.
+            with nutd.admission:
+                availability.server = nutd.serve(nut_provider(units), cfg, cfg["data_dir"], units[0].state.on_event)
+                for u in units:
+                    u.state.nut = availability.server
             if tries:
                 units[0].state.on_event("nut_started", {"after_tries": tries})
             while not stop.wait(1):
@@ -182,6 +185,14 @@ def main(path):
     names = StandaloneNames(path, cfg, units) if unit_identity.eligible(cfg) else None
     if names:
         names.refresh()
+    if names:
+        # Never pick up a legacy controller's job during a migration.
+        job_dir = Path(cfg["data_dir"]) / "local-actions"
+        job_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        local_jobs = acjob.Jobs(units, job_dir, nut_ok)
+        for u in units:
+            protection.Protection(u, Path(path).parent, local_jobs)
+        local_jobs.resume()
     for u in units:
         u.start()
     if names:

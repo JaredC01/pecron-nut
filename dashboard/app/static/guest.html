@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" type="image/png" href="/static/favicon.png">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Power status</title>
+<link rel="stylesheet" href="/static/common/app.css">
+<style>
+  main { max-width: 720px; }
+  h1 { font-size: 20px; margin: 8px 0 2px; }
+  #when { margin: 0 0 14px; }
+  .gu { margin-bottom: 12px; }
+  .gu h2 { font-size: 13px; color: var(--ink-2); margin: 0 0 8px; font-weight: 600; }
+  .gu .grid { font-size: 22px; font-weight: 700; margin-bottom: 12px; }
+  .gu dl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 0; }
+  .gu dt { color: var(--ink-2); font-size: 12px; } .gu dd { margin: 2px 0 0; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .old { opacity: .6; }
+  .bar { border-left: 4px solid var(--warning); }
+  @media (max-width: 520px) { .gu dl { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+</style>
+</head>
+<body>
+<header><div class="brand">Power status</div><div style="flex:1"></div><a href="/login" style="color:var(--accent)">Sign in</a></header>
+<main>
+  <p class="muted" id="when" role="status">Loading…</p>
+  <div id="units"></div>
+</main>
+<script>
+// Guests only see these five readings. Anything missing is unknown, never "off" or zero.
+const $ = id => document.getElementById(id);
+const num = (v, unit) => typeof v === 'number' && Number.isFinite(v) ? `${Math.round(v).toLocaleString()}\u00a0${unit}` : 'Unknown';
+const sw = v => v === true ? 'On' : v === false ? 'Off' : 'Unknown';
+let last = 0;
+function draw(units) {
+  $('units').innerHTML = units.map((u, i) => {
+    const [text, mark, col] = u.grid === true ? ['Grid power on', '✓', 'var(--good-text)'] : u.grid === false ? ['On battery, grid power is out', '⚠', 'var(--warning)'] : ['Grid state unknown', '?', 'var(--ink-2)'];
+    return `<section class="card gu">${units.length > 1 ? `<h2>Unit ${i + 1}</h2>` : ''}<div class="grid"><span style="color:${col}" aria-hidden="true">${mark}</span> ${text}</div>
+      <dl>${[['Charge', num(u.charge_pct, '%')], ['Load', num(u.load_w, 'W')], ['AC output', sw(u.ac)], ['DC output', sw(u.dc)]].map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl></section>`;
+  }).join('') || '<div class="card">No readings yet.</div>';
+}
+async function poll() {
+  try {
+    const r = await fetch('/api/guest', { cache: 'no-store' });
+    if ([401, 403, 404].includes(r.status)) { last = 0; $('when').textContent = ''; $('units').innerHTML = '<div class="card">Guest view isn\'t available from this network. <a href="/login" style="color:var(--accent)">Sign in</a> to see the dashboard.</div>'; return; }
+    if (!r.ok) throw Error();
+    const d = await r.json(); draw(Array.isArray(d.units) ? d.units : []); last = Date.now();
+    $('units').className = ''; $('when').className = 'muted';
+    $('when').textContent = `Updated ${new Date(last).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+  } catch (e) {
+    $('units').className = 'old'; $('when').className = 'card bar';
+    $('when').textContent = last ? `Can't reach the Pi. These readings are from ${new Date(last).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} and may be wrong now.` : "Can't reach the Pi. Trying again…";
+  }
+}
+poll(); setInterval(() => { if (!document.hidden) poll(); }, 10000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+</script>
+</body>
+</html>
